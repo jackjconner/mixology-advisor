@@ -6,6 +6,8 @@ import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.BeforeRender;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -22,9 +24,11 @@ public final class MixologyAdvisorPlugin extends Plugin
     @Inject Client client;
     @Inject AdvisorConfig config;
     @Inject OverlayManager overlays;
-    private final AdvisorOverlay overlay = new AdvisorOverlay();
+    @Inject AdvisorOverlay overlay;
+    @Inject ClientThread clientThread;
     @Inject ScheduledExecutorService worker;
     private final Session session = new Session();
+    private final OptimizerChat debug = new OptimizerChat();
 
     @Provides AdvisorConfig provideConfig(ConfigManager manager)
     {
@@ -37,18 +41,25 @@ public final class MixologyAdvisorPlugin extends Plugin
     private void clear()
     {
         session.clear();
+        debug.clear();
         overlay.frame = null;
     }
     @Override protected synchronized void shutDown()
     {
         clear();
         overlays.remove(overlay);
+        clientThread.invoke(overlay::reset);
     }
     @Subscribe public synchronized void onGameStateChanged(GameStateChanged event)
     {
         if (event.getGameState() != GameState.LOGGED_IN)
             clear();
     }
+    @Subscribe public void onBeforeRender(BeforeRender event)
+    {
+        overlay.refresh();
+    }
+
     @Subscribe public synchronized void onGameTick(GameTick event)
     {
         Live live = Live.read(client);
@@ -58,11 +69,12 @@ public final class MixologyAdvisorPlugin extends Plugin
             return;
         }
         overlay.frame = session.update(live, config, worker);
+        debug.update(client, config.debug(), overlay.frame);
     }
 
     static final class Session
     {
-        private Future<Planner.Result> job;
+        private CompletableFuture<Planner.Result> job;
         private Live previous;
         private Planner.Settings settings;
         private int done;
@@ -71,37 +83,26 @@ public final class MixologyAdvisorPlugin extends Plugin
         void clear()
         {
             if (job != null)
-                job.cancel(true);
+                job.cancel(false);
             job = null;
             previous = null;
             done = 0;
             spent = false;
         }
 
-        AdvisorOverlay.Frame update(Live live, AdvisorConfig config, ExecutorService worker)
+        AdvisorOverlay.Frame update(Live live, AdvisorConfig config, Executor worker)
         {
             Planner.Settings options = Planner.Settings.read(config);
             boolean same = live.sameBoard(previous);
             boolean reset = !same || !options.equals(settings);
             int wasDone = done;
             done = live.done(previous, same ? done : 0);
-            if (same && !spent && wasDone != done && job != null && job.isDone() && !job.isCancelled())
+            if (same && !spent && wasDone != done && job != null)
             {
-                // A finished order will be handed in even if the old plan skipped it.
-                try
-                {
-                    Planner.Action action = job.get().action;
-                    if (action != null && (done & ~action.mask) != 0)
-                        reset = true;
-                }
-                catch (InterruptedException e)
-                {
-                    Thread.currentThread().interrupt();
-                }
-                catch (ExecutionException e)
-                {
+                // Replan if the player finished a skipped order or the plan is still pending.
+                Planner.Result result = job.isCompletedExceptionally() ? null : job.getNow(null);
+                if (result == null || (result.action != null && (done & ~result.action.mask) != 0))
                     reset = true;
-                }
             }
             if (!same)
                 spent = false;
@@ -124,23 +125,16 @@ public final class MixologyAdvisorPlugin extends Plugin
             if (reset || job == null)
             {
                 if (job != null)
-                    job.cancel(true);
+                    job.cancel(false);
                 Planner.Input input = live.input(options, done, live.mixed(done, 7));
-                job = worker.submit(() -> {
-                    try
-                    {
-                        return new Planner(input).plan();
-                    }
-                    catch (CancellationException e)
-                    {
-                        throw e;
-                    }
-                    catch (RuntimeException e)
-                    {
+                // Capture this specific delivery so an old task cannot publish into a new board.
+                CompletableFuture<Planner.Result> next = new CompletableFuture<>();
+                job = next;
+                next.completeAsync(() -> new Planner(input, next::isCancelled).plan(), worker);
+                next.whenComplete((result, error) -> {
+                    if (error != null && !next.isCancelled())
                         LoggerFactory.getLogger(MixologyAdvisorPlugin.class)
-                            .warn("Mixology forecast failed", e);
-                        throw e;
-                    }
+                            .warn("Mixology forecast failed", error);
                 });
             }
             previous = live;

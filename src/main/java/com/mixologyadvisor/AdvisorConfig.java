@@ -15,7 +15,7 @@ public interface AdvisorConfig extends Config {
     }
 
     @ConfigItem(position = 0, keyName = "mode", name = "Optimize for",
-                description = "Fewest deliveries, least active time, or fewest additional herbs")
+                description = "Time favors requested orders when a refresh saves 2 seconds or less overall. Rounds and Herbs minimize deliveries or additional herbs.")
     default Mode
     mode()
     {
@@ -112,11 +112,18 @@ public interface AdvisorConfig extends Config {
         return 100;
     }
 
-    @ConfigItem(position = 12, keyName = "details", name = "Show balances",
-                description = "Show live resin, paste and projected resin gain")
+    @ConfigItem(position = 12, keyName = "details", name = "Balances on hover",
+                description = "Hover over the time estimate for balances, forecast and batch rewards")
     default boolean
     details()
     {
         return true;
+    }
+
+    @ConfigItem(position = 13, keyName = "debug", name = "Optimizer debug",
+                description = "Show resin gains and estimated differences between deliveries in your local game chat")
+    default boolean debug()
+    {
+        return false;
     }
 }

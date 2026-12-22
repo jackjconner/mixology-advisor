@@ -1,9 +1,20 @@
 package com.mixologyadvisor;
 
-import java.awt.*;
-import java.util.concurrent.*;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.util.concurrent.CompletableFuture;
+import javax.inject.Inject;
+import net.runelite.api.Client;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.Overlay;
+import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
+import net.runelite.client.ui.overlay.tooltip.Tooltip;
+import net.runelite.client.ui.overlay.tooltip.TooltipManager;
 import static com.mixologyadvisor.Data.*;
 
 final class AdvisorOverlay extends Overlay
@@ -12,11 +23,11 @@ final class AdvisorOverlay extends Overlay
     {
         final Live live;
         final Planner.Settings settings;
-        final Future<Planner.Result> job;
+        final CompletableFuture<Planner.Result> job;
         final int done;
         final boolean spent;
         final boolean details;
-        Frame(Live live, Planner.Settings settings, Future<Planner.Result> job, int done, boolean spent,
+        Frame(Live live, Planner.Settings settings, CompletableFuture<Planner.Result> job, int done, boolean spent,
               boolean details)
         {
             this.live = live;
@@ -27,216 +38,180 @@ final class AdvisorOverlay extends Overlay
             this.details = details;
         }
     }
+
+    private static final Color BACKGROUND = new Color(0, 0, 0, 155);
+    private static final Color GOLD = new Color(255, 207, 99);
+    private static final Color LIGHT = new Color(230, 234, 235);
+    private final Client client;
+    private final TooltipManager tooltips;
+    private final OrderRows rows = new OrderRows();
     volatile Frame frame;
-    private static final int WIDTH = 236;
-    private static final Color INK = new Color(244, 247, 248), DIM = new Color(173, 187, 197),
-                               GREEN = new Color(123, 235, 182), GOLD = new Color(255, 208, 107),
-                               SKY = new Color(112, 201, 255), CORAL = new Color(255, 151, 132);
-    private static final Color[] COLORS = {SKY, GREEN, CORAL};
-    private static final Font BODY = new Font(Font.SANS_SERIF, Font.PLAIN, 12),
-                              BOLD = BODY.deriveFont(Font.BOLD),
-                              CODE_FONT = new Font(Font.MONOSPACED, Font.BOLD, 15);
-    AdvisorOverlay()
+    private Frame displayed;
+    private Widget content;
+    private String estimate, hint, tooltip;
+    private int skip;
+    private boolean pending;
+
+    @Inject
+    AdvisorOverlay(Client client, TooltipManager tooltips)
     {
-        setPosition(OverlayPosition.TOP_RIGHT);
+        this.client = client;
+        this.tooltips = tooltips;
+        setPosition(OverlayPosition.DYNAMIC);
+        setLayer(OverlayLayer.ABOVE_WIDGETS);
     }
 
-    private static void text(Graphics2D g, String s, int x, int y, Color c, Font f)
+    // All widget reads and changes happen on the client thread.
+    void refresh()
     {
-        g.setFont(f);
-        g.setColor(c);
-        g.drawString(s, x, y);
-    }
-    private static void right(Graphics2D g, String s, int x, int y, Color c, Font f)
-    {
-        text(g, s, x - g.getFontMetrics(f).stringWidth(s), y, c, f);
-    }
-    private static void row(Graphics2D g, String title, int[] values, int y, boolean plus)
-    {
-        text(g, title, 10, y, DIM, BODY);
-        for (int j = 0; j < 3; j++)
-            right(g, (plus && values[j] > 0 ? "+" : "") + values[j], 118 + 54 * j, y, COLORS[j], BOLD);
-    }
-    private static void recipe(Graphics2D g, int id, int x, int y, boolean muted)
-    {
-        for (int j = 0; j < 3; j++)
+        Frame current = frame;
+        if (current == null)
         {
-            char c = CODE[id].charAt(j);
-            text(g, String.valueOf(c), x + j * 11, y, muted ? DIM : COLORS["MAL".indexOf(c)], CODE_FONT);
+            if (displayed != null)
+                reset();
+            return;
         }
+        Widget panel = client.getWidget(InterfaceID.MmOverlay.CONTENT);
+        if (panel == null || panel.isHidden() || current.job.isCancelled())
+        {
+            reset();
+            return;
+        }
+        if (current != displayed || (pending && current.job.isDone()))
+        {
+            displayed = current;
+            pending = !current.job.isDone();
+            skip = 0;
+            tooltip = null;
+            hint = null;
+            if (pending)
+                estimate = "Estimating...";
+            else if (current.job.isCompletedExceptionally())
+                estimate = "Estimate unavailable";
+            else
+                describe(current, current.job.getNow(null));
+        }
+        content = panel;
+        rows.update(panel, skip);
     }
-    private static int[] missing(Live live, Planner.Action a, int done, int mixed, int[] stock)
+
+    void reset()
     {
-        int[] d = new int[3];
+        rows.clear();
+        content = null;
+        displayed = null;
+    }
+
+    private void describe(Frame f, Planner.Result result)
+    {
+        Planner.Action a = result.action;
+        if (a == null)
+        {
+            estimate = "Resin goal reached";
+            return;
+        }
+        skip = 7 & ~a.mask;
+        estimate = duration(result.seconds);
+        Live s = f.live;
         if (a.off >= 0)
-        {
-            if (live.bases[a.off] + live.finished[a.off] == 0)
-                d = COST[a.off].clone();
-        }
+            hint = (s.finished[a.off] > 0 ? "Deliver " : s.bases[a.off] > 0 ? "Process " : "Refresh with ") + CODE[a.off];
+        else if (s.held)
+            hint = a.weed < 0 ? "Save digweed" : "Digweed on " + CODE[s.board[a.weed]];
+        else if (s.spawn >= 0)
+            hint = "Digweed " + Live.CORNERS[s.spawn];
         else
-            for (int i = 0; i < 3; i++)
-                if ((a.mask & ~(done | mixed) & 1 << i) != 0)
-                    for (int j = 0; j < 3; j++)
-                        d[j] += COST[live.board[i]][j];
-        for (int j = 0; j < 3; j++)
-            d[j] = Math.max(0, d[j] - stock[j]);
-        return d;
+            hint = supplyHint(s, a, f.done);
+
+        if (f.details)
+        {
+            tooltip = f.settings.reward + " · " + f.settings.mode
+                + "</br>" + result.rounds + " rounds · " + result.herbs + " extra herbs"
+                + "</br>Mox / Aga / Lye"
+                + "</br>Resin  " + amounts(s.points)
+                + "</br>Paste  " + amounts(s.stock)
+                + "</br>Need  " + amounts(s.remaining(f.settings))
+                + "</br>Earn  " + amounts(a.gain) + " (+" + (a.n - 1) * 20 + "%)";
+        }
     }
+
+    private static String supplyHint(Live s, Planner.Action a, int done)
+    {
+        int remaining = a.mask & ~(done | s.mixed(done, a.mask));
+        int[] cost = new int[3];
+        for (int i = 0; i < 3; i++)
+        {
+            if ((remaining & (1 << i)) == 0)
+                continue;
+            if (LEVEL[s.board[i]] > s.level)
+                return "Boost required";
+            for (int j = 0; j < 3; j++)
+                cost[j] += COST[s.board[i]][j];
+        }
+        for (int j = 0; j < 3; j++)
+            if (cost[j] > s.stock[j])
+                return "More paste needed";
+        for (int j = 0; j < 3; j++)
+            if (cost[j] > s.hopper[j])
+                return "Load hopper";
+        return null;
+    }
+
+    private static String amounts(int[] v)
+    {
+        return v[0] + " / " + v[1] + " / " + v[2];
+    }
+
+    static String duration(int seconds)
+    {
+        int minutes = Math.round(seconds / 60f);
+        if (seconds < 60)
+            return "~" + seconds + "s left";
+        if (minutes < 60)
+            return "~" + minutes + "m left";
+        return "~" + minutes / 60 + "h" + (minutes % 60 == 0 ? "" : " " + minutes % 60 + "m") + " left";
+    }
+
     @Override public Dimension render(Graphics2D graphics)
     {
-        Frame f = frame;
-        if (f == null)
+        if (frame == null || displayed != frame || content == null || content.isHidden())
             return null;
-        Planner.Result result = null;
-        boolean error = false;
-        if (f.job.isDone())
-        {
-            try
-            {
-                result = f.job.get();
-            }
-            catch (InterruptedException e)
-            {
-                Thread.currentThread().interrupt();
-                return null;
-            }
-            catch (CancellationException e)
-            {
-                return null;
-            }
-            catch (ExecutionException e)
-            {
-                error = true;
-            }
-        }
+        Rectangle bounds = content.getBounds();
+        if (bounds.width <= 0 || bounds.height <= 0)
+            return null;
         Graphics2D g = (Graphics2D)graphics.create();
         try
         {
-            return draw(g, f, result, error);
+            g.setFont(FontManager.getRunescapeSmallFont());
+            int x = bounds.x + 3;
+            int y = bounds.y + bounds.height + 3;
+            int width = g.getFontMetrics().stringWidth(estimate) + 12;
+            int height = Math.max(15, g.getFontMetrics().getHeight() + 2);
+            int baseline = y + (height + g.getFontMetrics().getAscent() - g.getFontMetrics().getDescent()) / 2;
+            g.setColor(BACKGROUND);
+            g.fillRoundRect(x, y, width, height, 5, 5);
+            g.setColor(LIGHT);
+            g.drawString(estimate, x + 6, baseline);
+            if (hint != null)
+            {
+                int w = g.getFontMetrics().stringWidth(hint) + 12;
+                int dx = width + w + 4 <= bounds.width ? width + 4 : 0;
+                int dy = dx == 0 ? height + 2 : 0;
+                g.setColor(BACKGROUND);
+                g.fillRoundRect(x + dx, y + dy, w, height, 5, 5);
+                g.setColor(GOLD);
+                g.drawString(hint, x + dx + 6, baseline + dy);
+            }
+            if (tooltip != null)
+            {
+                net.runelite.api.Point mouse = client.getMouseCanvasPosition();
+                if (mouse.getX() >= x && mouse.getX() < x + width && mouse.getY() >= y && mouse.getY() < y + height)
+                    tooltips.add(new Tooltip(tooltip));
+            }
         }
         finally
         {
             g.dispose();
         }
-    }
-    private Dimension draw(Graphics2D g, Frame f, Planner.Result result, boolean error)
-    {
-        Live s = f.live;
-        Planner.Action a = result == null ? null : result.action;
-        int mixed = s.mixed(f.done, a == null ? 7 : a.mask);
-        int[] refill = a == null ? new int[3] : missing(s, a, f.done, mixed, s.stock);
-        int[] load = a == null ? new int[3] : missing(s, a, f.done, mixed, s.hopper);
-        boolean shortfall = Planner.sum(refill) > 0, reload = Planner.sum(load) > 0;
-        boolean capped = false;
-        for (int id : s.board)
-            if (LEVEL[id] > s.level)
-                capped = true;
-        int[] need = s.remaining(f.settings);
-        boolean complete = Planner.sum(need) == 0;
-        boolean weedLine = !complete && (s.spawn >= 0 || s.held || f.spent);
-        int height = (complete ? 54 : 139) + (weedLine ? 20 : 0) + (reload ? 19 : 0) +
-                     (f.details ? (complete ? 54 : 87) : 0) + (capped && !complete ? 19 : 0) +
-                     (!complete && f.details && f.settings.mode == AdvisorConfig.Mode.HERBS ? 17 : 0);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        g.setColor(new Color(16, 24, 31, 232));
-        g.fillRoundRect(0, 0, WIDTH, height, 12, 12);
-        g.setColor(new Color(83, 111, 116, 205));
-        g.drawRoundRect(0, 0, WIDTH - 1, height - 1, 12, 12);
-        text(g, f.settings.reward.toString(), 10, 19, INK, BOLD);
-        right(g, f.settings.mode.name(), 226, 19, GREEN, BODY.deriveFont(Font.BOLD, 10f));
-        int y = 40;
-        if (complete)
-        {
-            int required = f.settings.reward == Reward.EXPERT_POTION_PACK  ? 85
-                           : f.settings.reward == Reward.ADEPT_POTION_PACK ? 70
-                                                                           : 60;
-            text(g,
-                 s.level < required ? "Resin ready · Level " + required + " required" : "Resin goal reached",
-                 10, y, GREEN, BOLD);
-            y += 20;
-        }
-        else
-        {
-            String title = error        ? "Forecast unavailable"
-                           : a == null  ? "Planning…"
-                           : a.off >= 0 ? (s.finished[a.off] > 0 ? "Deliver "
-                                           : s.bases[a.off] > 0  ? "Process "
-                                                                 : "Refresh with ") +
-                                              CODE[a.off]
-                           : (a.mask & f.done) == a.mask
-                               ? (s.held && a.weed >= 0 ? "Add digweed" : "Ready to deliver")
-                               : "Make " + a.n + " of 3";
-            text(g, title, 10, y, GOLD, BOLD);
-            if (a != null)
-                right(g, a.off >= 0 ? "Off-order" : "+" + ((a.n - 1) * 20) + "% batch", 226, y, GOLD, BOLD);
-            y += 20;
-            for (int i = 0; i < 3; i++, y += 20)
-            {
-                boolean skip = a != null && (a.mask & 1 << i) == 0;
-                String status = a == null                ? "…"
-                                : skip                   ? "Skip"
-                                : (f.done & 1 << i) != 0 ? "Done"
-                                : (mixed & 1 << i) != 0  ? "Process"
-                                                         : "Make";
-                text(g, "" + (i + 1), 10, y, DIM, BODY);
-                recipe(g, s.board[i], 29, y, skip);
-                text(g, Live.STATIONS[s.station[i]], 81, y, skip ? DIM : INK, BODY);
-                right(g, status, 226, y, skip ? DIM : GREEN, BOLD);
-            }
-            if (weedLine)
-            {
-                String message =
-                    s.spawn >= 0 ? "Digweed up · " + Live.CORNERS[s.spawn]
-                    : s.held     ? a == null    ? "Digweed held"
-                                   : a.weed < 0 ? "Save digweed"
-                                                : "Digweed on " + CODE[s.board[a.weed]] + " · row " + (a.weed + 1)
-                                 : "Digweed no longer held";
-                text(g, message, 10, y, GOLD, BOLD);
-                y += 20;
-            }
-            if (reload)
-            {
-                row(g, shortfall ? "Short" : "Load", shortfall ? refill : load, y, false);
-                y += 19;
-            }
-            if (capped)
-            {
-                text(g, "Boost needed for locked orders", 10, y, CORAL, BOLD);
-                y += 19;
-            }
-            g.setColor(new Color(70, 87, 96));
-            g.drawLine(10, y - 10, 226, y - 10);
-            y += 7;
-            if (result != null)
-            {
-                int minutes = (int)Math.round(result.seconds / 60.0);
-                String duration = result.seconds < 60 ? result.seconds + "s"
-                                  : minutes < 60      ? minutes + "m"
-                                                      : minutes / 60 + "h " + minutes % 60 + "m";
-                text(g, "~" + result.rounds + (result.rounds == 1 ? " round" : " rounds"), 10, y, INK, BOLD);
-                right(g, duration + " · " + result.herbs + " herbs", 226, y, INK, BODY);
-            }
-            else
-                text(g, error ? "Check the RuneLite client log" : "Simulating future boards…", 10, y, DIM,
-                     BODY);
-            y += 20;
-        }
-        if (f.details)
-        {
-            text(g, "Lvl " + s.level, 10, y, DIM, BODY);
-            for (int j = 0; j < 3; j++)
-                right(g, new String[] {"Mox", "Aga", "Lye"}[j], 118 + 54 * j, y, COLORS[j], BOLD);
-            row(g, "Resin", s.points, y += 17, false);
-            row(g, "Paste", s.stock, y += 17, false);
-            if (!complete)
-            {
-                row(g, "Need", need, y += 17, false);
-                if (a != null)
-                    row(g, "Earn", a.gain, y += 17, true);
-                if (result != null && f.settings.mode == AdvisorConfig.Mode.HERBS)
-                    row(g, "Herbs", result.additional, y += 17, false);
-            }
-        }
-        return new Dimension(WIDTH, height);
+        return null;
     }
 }

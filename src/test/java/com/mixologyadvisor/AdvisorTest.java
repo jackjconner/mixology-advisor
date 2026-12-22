@@ -1,6 +1,6 @@
 package com.mixologyadvisor;
 
-import java.awt.Dimension;
+import java.awt.Rectangle;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 
@@ -89,15 +89,26 @@ public class AdvisorTest
     }
     static void preview(Live live, Mode mode, Planner.Result result) throws Exception
     {
-        AdvisorOverlay overlay = new AdvisorOverlay();
+        Widget content = stub(Widget.class, (m, a) -> {
+            if (m.equals("getBounds"))
+                return new Rectangle(10, 10, 200, 120);
+            if (m.equals("isHidden"))
+                return false;
+            return null;
+        });
+        Client client = stub(Client.class, (m, a) -> m.equals("getWidget") ? content : null);
+        AdvisorOverlay overlay = new AdvisorOverlay(client, null);
         BufferedImage image = new BufferedImage(260, 340, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
         check(overlay.render(g) == null);
         overlay.frame = new AdvisorOverlay.Frame(live, options(mode),
-                                                 CompletableFuture.completedFuture(result), 0, false, true);
-        Dimension d = overlay.render(g);
+                                                 CompletableFuture.completedFuture(result), 0, false, false);
+        overlay.refresh();
+        overlay.render(g);
         g.dispose();
-        check(d.width == 236 && d.height <= 340);
+        check(image.getRGB(24, 140) != 0);
+        check(image.getRGB(180, 40) == 0);
+        check(image.getRGB(24, 175) == 0);
     }
     @Test public void simulateLabSession() throws Exception
     {

@@ -15,6 +15,7 @@ def runeLiteVersion = 'latest.release'
 dependencies {
     compileOnly "net.runelite:client:${runeLiteVersion}"
     testImplementation "net.runelite:client:${runeLiteVersion}"
+    testRuntimeOnly "net.runelite:jshell:${runeLiteVersion}"
     testImplementation 'junit:junit:4.13.2'
 }
 
@@ -26,4 +27,13 @@ tasks.withType(JavaCompile).configureEach {
 
 test {
     systemProperty 'java.awt.headless', 'true'
+}
+
+tasks.register('run', JavaExec) {
+    group = 'application'
+    description = 'Start RuneLite with Mixology Advisor in developer mode'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mixologyadvisor.AdvisorLauncher'
+    jvmArgs '-ea'
+    args '--developer-mode', '--debug'
 }

@@ -2,12 +2,15 @@ package com.mixologyadvisor;
 
 import java.util.*;
 import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 import static com.mixologyadvisor.Data.*;
 import static com.mixologyadvisor.AdvisorConfig.Mode;
 
 // Worker-only port of the simulator. All inputs are detached from RuneLite.
 final class Planner
 {
+    static final int REQUEST_TOLERANCE_SECONDS = 2;
+
     static final class Settings
     {
         final Mode mode;
@@ -89,6 +92,22 @@ final class Planner
             this.finishedMask = finishedMask;
         }
     }
+    // A delta compares the two choices over identical future boards. Positive
+    // means the alternative would take longer or cost more than the pick.
+    static final class Comparison
+    {
+        final Action alternative;
+        final double delta;
+        final int samples;
+
+        Comparison(Action alternative, double delta, int samples)
+        {
+            this.alternative = alternative;
+            this.delta = delta;
+            this.samples = samples;
+        }
+    }
+
     static final class Result
     {
         final Action action;
@@ -96,8 +115,19 @@ final class Planner
         final int seconds;
         final int herbs;
         final int[] additional;
+        final List<Comparison> comparisons;
+        final boolean preferredOrder;
+
         Result(Action action, int rounds, int seconds, int herbs, int[] additional)
         {
+            this(action, rounds, seconds, herbs, additional, Collections.emptyList(), false);
+        }
+
+        Result(Action action, int rounds, int seconds, int herbs, int[] additional,
+               List<Comparison> comparisons, boolean preferredOrder)
+        {
+            this.comparisons = comparisons;
+            this.preferredOrder = preferredOrder;
             this.action = action;
             this.rounds = rounds;
             this.seconds = seconds;
@@ -144,8 +174,16 @@ final class Planner
     private final int size;
     private final double[] weights = new double[3], prices = new double[3];
 
+    private final BooleanSupplier cancelled;
+
     Planner(Input in)
     {
+        this(in, () -> false);
+    }
+
+    Planner(Input in, BooleanSupplier cancelled)
+    {
+        this.cancelled = cancelled;
         this.in = in;
         settings = in.settings;
         mode = settings.mode;
@@ -297,14 +335,15 @@ final class Planner
     }
     private Run run(int policy, int start, Action first)
     {
-        if (Thread.currentThread().isInterrupted())
-            throw new CancellationException();
         seed = start;
         int[] d = in.need.clone(), stock = in.stock.clone(), used = new int[3];
         boolean held = in.held;
         int rounds = 0, brews = 0;
         while (sum(d) > 0)
         {
+            // Stop stale work without interrupting RuneLite's shared executor.
+            if ((rounds & 63) == 0 && cancelled.getAsBoolean())
+                throw new CancellationException();
             Action a;
             if (rounds == 0)
                 a = first == null ? choose(live, d, stock, policy, held) : first;
@@ -345,7 +384,7 @@ final class Planner
     {
         final int policy;
         final Action action;
-        double cost, tie;
+        double cost, tie, firstCost;
         Score(int policy, Action action)
         {
             this.policy = policy;
@@ -386,6 +425,10 @@ final class Planner
     }
     private boolean dominates(Action a, Action b)
     {
+        // Keep a requested alternative for the time comparison even when an
+        // off-order potion earns more of the only resin still needed.
+        if (mode == Mode.TIME && a.off >= 0 && b.off < 0)
+            return false;
         if (a.n != b.n && (mode != Mode.ROUNDS || a.n < b.n))
             return false;
         if (a.weed >= 0 && b.weed < 0 || mode == Mode.HERBS && !covers(b.cost, a.cost))
@@ -395,6 +438,9 @@ final class Planner
                 return false;
         return true;
     }
+    private List<Comparison> comparisons = Collections.emptyList();
+    private boolean preferredOrder;
+
     private Action best(int policy)
     {
         if (mode != Mode.HERBS)
@@ -413,20 +459,55 @@ final class Planner
         if (moves.size() == 1)
             return moves.get(0).action;
         int n = Math.max(24, Math.min(480, (int)(4200000.0 / size * (mode == Mode.HERBS ? .35 : 1))));
+        int initialCount = n;
         for (Score s : moves)
+        {
             s.sample(n, 200000);
+            s.firstCost = s.cost;
+        }
         Collections.sort(moves);
+        List<Score> evaluated = new ArrayList<>(moves);
         double threshold = moves.get(0).cost + n * (mode == Mode.ROUNDS  ? .08
                                                     : mode == Mode.HERBS ? .15
-                                                                         : settings.seconds * .25);
+                                                                         : Math.max(REQUEST_TOLERANCE_SECONDS, settings.seconds * .25));
         moves.removeIf(s -> s.cost > threshold);
         if (moves.size() > 1)
         {
             int extra = Math.max(32, Math.min(1800, 42000000 / (size * moves.size())));
             for (Score s : moves)
                 s.sample(extra, 200000 + n);
+            n += extra;
         }
-        return Collections.min(moves).action;
+        Score fastest = Collections.min(moves);
+        Score picked = fastest;
+        if (mode == Mode.TIME && fastest.action.off >= 0)
+        {
+            // Scores are totals over the same trials. Compare mean time to
+            // the goal once, without changing the forecast for future rounds.
+            Score requested = null;
+            for (Score s : moves)
+                if (s.action.off < 0 && (requested == null || s.compareTo(requested) < 0))
+                    requested = s;
+            if (requested != null && requested.cost <= fastest.cost + n * REQUEST_TOLERANCE_SECONDS)
+                picked = requested;
+        }
+
+        // Only finalists received the extra samples. For every other choice
+        // compare both initial scores, never means from unrelated seeds.
+        preferredOrder = picked != fastest;
+        List<Comparison> values = new ArrayList<>();
+        for (Score other : evaluated)
+        {
+            if (other == picked)
+                continue;
+            boolean finalist = moves.contains(other);
+            int count = finalist ? n : initialCount;
+            double difference = finalist ? other.cost - picked.cost : other.firstCost - picked.firstCost;
+            values.add(new Comparison(other.action, difference / count, count));
+        }
+        values.sort(Comparator.comparingDouble(value -> value.delta));
+        comparisons = Collections.unmodifiableList(values);
+        return picked.action;
     }
     Result plan()
     {
@@ -449,6 +530,6 @@ final class Planner
         for (int[] sample : samples)
             Arrays.sort(sample);
         return new Result(first, samples[0][mid], samples[1][mid], samples[2][mid],
-                          new int[] {samples[3][mid], samples[4][mid], samples[5][mid]});
+                          new int[] {samples[3][mid], samples[4][mid], samples[5][mid]}, comparisons, preferredOrder);
     }
 }
