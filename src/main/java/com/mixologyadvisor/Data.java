@@ -2,6 +2,7 @@ package com.mixologyadvisor;
 
 final class Data
 {
+    static final int MAL = 9;
     static final String[] CODE = {"MMM", "AAA", "LLL", "MMA", "MML", "AAM", "ALA", "MLL", "ALL", "MAL"};
     static final int[] LEVEL = {60, 60, 60, 63, 66, 69, 72, 75, 78, 81};
     static final int[] WEIGHT = {5, 5, 5, 4, 4, 4, 4, 4, 4, 3};

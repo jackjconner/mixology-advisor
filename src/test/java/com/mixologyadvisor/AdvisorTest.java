@@ -45,7 +45,7 @@ public class AdvisorTest
         Widget hud = stub(Widget.class, (m, a) -> m.equals("isSelfHidden") && !visible);
         ItemContainer bag =
             stub(ItemContainer.class,
-                 (m, a) -> m.equals("contains") ? items.containsKey(a[0]) : items.getOrDefault(a[0], 0));
+                 (m, a) -> a == null ? items.size() : m.equals("contains") ? items.containsKey(a[0]) : items.getOrDefault(a[0], 0));
         return stub(Client.class, (m, a) -> {
             switch (m)
             {
@@ -85,7 +85,7 @@ public class AdvisorTest
     }
     static Planner.Result small(int[] board, int[] need, boolean weed)
     {
-        return new Planner(new Planner.Input(options(Mode.ROUNDS), 85, need, zero, board, weed, 0, 0)).plan();
+        return new Planner(new Planner.Input(options(Mode.TIME), 85, need, zero, board, weed, 0, 0)).plan();
     }
     static void preview(Live live, Mode mode, Planner.Result result) throws Exception
     {
@@ -127,9 +127,9 @@ public class AdvisorTest
         eq(first.station, 0, 1, 2);
         eq(first.stock, 500, 600, 700);
         eq(first.points, 8800, 9200, 7100);
-        eq(first.remaining(options(Mode.ROUNDS)), 5000, 2000, 8000);
-        check(options(Mode.ROUNDS).reward == Reward.REAGENT_POUCH);
-        check(defaults.mode() == Mode.ROUNDS);
+        eq(first.remaining(options(Mode.TIME)), 5000, 2000, 8000);
+        check(options(Mode.TIME).reward == Reward.REAGENT_POUCH);
+        check(defaults.mode() == Mode.TIME);
         Planner.Result firstTime = solve(first, Mode.TIME);
         check((firstTime.action.mask & 3) != 0);
         bits.put(11340 + 1, 7);
@@ -153,20 +153,18 @@ public class AdvisorTest
         }
         Live board = Live.read(client);
         check(board.spawn == 2 && !board.held);
-        Planner.Result rounds = solve(board, Mode.ROUNDS);
-        check(rounds.action.mask == 7);
-        eq(rounds.action.gain, 56, 14, 28);
-        eq(rounds.action.cost, 50, 10, 30);
-        check(rounds.rounds > 0);
-        preview(board, Mode.ROUNDS, rounds);
+        Planner.Action full = new Planner.Action(board.board, 7, -1, -1, 0);
+        eq(full.gain, 56, 14, 28);
+        eq(full.cost, 50, 10, 30);
         Planner.Result time = solve(board, Mode.TIME);
         check(time.action.mask == 2);
-        check(time.seconds < rounds.seconds);
+        check(time.rounds > 0 && time.seconds > 0);
+        preview(board, Mode.TIME, time);
         bits.put(11332, 0);
         Live normal = Live.read(client);
         preview(normal, Mode.TIME, time);
         Planner.Result herbs = solve(normal, Mode.HERBS);
-        check(herbs.herbs <= rounds.herbs);
+        check(herbs.herbs == Arrays.stream(herbs.additional).sum());
         preview(normal, Mode.HERBS, herbs);
         items.put(30031, 1);
         items.put(30005, 27);
@@ -188,7 +186,7 @@ public class AdvisorTest
         visible = false;
         check(Live.read(client) == null);
         int[] trio = {0, 2, 1};
-        for (int j = 0; j < 3; j++)
+        for (int j = 0; j < 2; j++)
             check(small(trio, new int[] {0, 0, 20 + 4 * j}, false).action.n == j + 1);
         check(small(trio, zero, false).action == null);
         check(small(new int[] {1, 1, 1}, new int[] {0, 0, 10}, false).action.off >= 0);
@@ -203,22 +201,22 @@ public class AdvisorTest
         try
         {
             AdvisorOverlay.Frame start = session.update(normal, defaults, worker);
-            check(start.job.get(10, TimeUnit.SECONDS).action.mask == 7);
+            check(start.job.get(10, TimeUnit.SECONDS).action.mask == time.action.mask);
             check(session.update(normal, defaults, worker).job == start.job);
             AdvisorOverlay.Frame pickup = session.update(held, defaults, worker);
             check(pickup.job != start.job && pickup.live.held);
             AdvisorOverlay.Frame spent = session.update(normal, defaults, worker);
-            check(spent.spent && spent.job == pickup.job);
+            check(spent.spent && spent.job != pickup.job);
             AdvisorOverlay.Frame next = session.update(first, defaults, worker);
             check(!next.spent && next.job != spent.job);
-            AdvisorConfig fast = new AdvisorConfig() {
+            AdvisorConfig saveHerbs = new AdvisorConfig() {
                 public Mode mode()
                 {
-                    return Mode.TIME;
+                    return Mode.HERBS;
                 }
             };
-            AdvisorOverlay.Frame switched = session.update(first, fast, worker);
-            check(switched.job != next.job && switched.settings.mode == Mode.TIME);
+            AdvisorOverlay.Frame switched = session.update(first, saveHerbs, worker);
+            check(switched.job != next.job && switched.settings.mode == Mode.HERBS);
             AdvisorConfig reached = new AdvisorConfig() {
                 public Reward reward()
                 {

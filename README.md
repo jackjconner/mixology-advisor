@@ -1,61 +1,82 @@
 # Mixology Advisor
 
-Mixology Advisor recommends which Mastering Mixology orders to deliver for a specific shop reward or set of resin balances. It reads the current board, processing stations, boosted Herblore level, resin, hopper paste, inventory and digweed from RuneLite.
+**Pick a reward. See which orders to make.** Mixology Advisor reads your Mastering Mixology orders and resin balances in RuneLite. It greys out orders you can skip and recalculates after each delivery.
 
-## Using the overlay
+![Two grey Mammoth-might mix orders and one bright Megalite liquid order](https://raw.githubusercontent.com/jackjconner/mixology-advisor/main/docs/order-board.png)
 
-Choose a goal and an objective in the plugin settings. The defaults are Reagent pouch and Rounds. For custom goals, enter the **final balances** you want to reach. Your existing resin counts toward them.
+**On this board, make Megalite liquid (MLL) and skip both Mammoth-might mixes (MMM).** The advice depends on your remaining resin. The same board can call for a different batch later.
 
-| Objective | What the planner minimizes |
+## Your first delivery
+
+1. Open RuneLite’s [Plugin Hub](https://runelite.net/plugin-hub/show/mixology-advisor), search for **Mixology Advisor** by **jackjconner** and install it.
+2. In the plugin settings, pick a **Goal** and choose what to **Optimize for**. The defaults are **Reagent pouch** and **Time**. For **Custom totals**, enter the final Mox, Aga and Lye balances you want. Your existing resin already counts.
+3. In the lab, make the bright orders and process each at its shown station. **If all three are grey**, follow the hint beside the estimate. For example, **Refresh with LLL** means make and deliver the LLL potion to get a new board.
+
+Hover over the estimate below the paste counters to see the batch bonus, how much resin you’ll still need and, when available, the closest alternative.
+
+| Optimize for | What the advisor tries to save | What to set |
+| --- | --- | --- |
+| **Time** | Active time mixing, processing and delivering. Assumes you can refill paste as needed. | Adjust **Pace and digweed** to match your play. Banking and refining time are excluded. |
+| **Herbs** | Whole extra herbs needed after using the paste in your hopper and inventory. | In **Herbs for refills**, choose the herb you’ll refine for each colour. Banked paste is excluded. |
+
+**Show estimate** follows your chosen objective by default. You can display time or time and rounds in either mode. Older profiles set to Rounds now use Time.
+
+## Why make a Mox potion when I only need Lye?
+
+Suppose you need **24 more Lye** and have no digweed. Your orders are LLL, MMM and AAA. The bonus applies to the entire delivery, so a second order can finish your goal even if you have plenty of Mox.
+
+| Orders delivered | Batch bonus | Lye earned | Result |
+| --- | ---: | ---: | --- |
+| LLL | 0% | 20 | 4 short |
+| **LLL + MMM** | **20%** | **24** | **Goal reached** |
+| LLL + MMM + AAA | 40% | 28 | 4 extra |
+
+LLL + AAA works too. Either pair gets you to the shop without making a third potion.
+
+## Reading the hints
+
+| Hint | What to do |
 | --- | --- |
-| Rounds | Deliveries, with one round per board refresh |
-| Time | Active mixing, processing and delivery time |
-| Herbs | Whole additional herbs after using available paste |
+| **Load hopper** | Add paste from your inventory. |
+| **More paste needed** | Get more paste before finishing the batch. |
+| **Digweed on MLL** | Use digweed on the named potion to double its resin reward. |
+| **Save digweed** | Keep it for a later board. |
+| **Mix MAL + digweed, keep unfinished** | Mix an extra MixALot at level 81 or higher. Add digweed and keep the base in your inventory for a future order. If you have a plain base already, the hint tells you to use it. |
+| **1 MAL saved** | The advisor tracked your enhanced base. You can pick up another digweed. |
+| **Use boosted MAL** | Process the saved base at the requested station and deliver it. The batch bonus applies to its doubled reward. |
 
-For the current board, Time mode prefers the fastest requested delivery when an off-order refresh would save at most two seconds on the estimated time to the goal. A larger saving still warrants a refresh.
+The advisor tracks digweed use it sees during your lab session. It can’t detect earlier enhancements. Logging out or leaving the lab clears its tracking. Identical potions share an item ID, so it assumes you process enhanced copies first.
 
-In the lab, follow the existing Potion Orders list. Orders to skip turn grey, including their station icon and any recipe letters. The remaining orders stay in their original colours. If all three are grey, follow the off-order refresh hint beside the timer.
+## Why did it pick that batch?
 
-A small time estimate appears beneath the paste counters. Hover over the estimate to see the goal, balances, projected batch rewards, rounds and herbs. Turn off **Balances on hover** to hide the tooltip.
-
-A second or third potion can increase the reward for the entire delivery even if its own resin is surplus. For example, a single LLL gives 20 Lye. Pairing it with MMM gives 24 Lye, and adding AAA gives 28. With 24 Lye left to earn, a pair can finish in one delivery.
-
-**Load hopper** means you have the extra paste in inventory. **More paste needed** means your hopper and inventory together fall short. Banked paste is excluded. In Herbs mode, choose the herb you plan to refine for each colour. Rounds and Time assume you can replenish paste as needed.
-
-When digweed blooms, the overlay reports its corner. After it is picked up, the recommendation may use it on one order or save it for another board.
-
-## Optimizer debug
-
-Turn on **Optimizer debug** to see a short local game chat report for each new plan. Turning it on mid-board shows the current decision. It is off by default. The plugin sends no public chat messages.
-
-Look for **MAKE** or **REFRESH** to find the recommendation. M, A and L label the resin you earn from the delivery, including any batch bonus. An asterisk marks the potion to enhance with digweed.
+Turn on **Display and debug → Optimizer debug** for a private explanation in game chat. **List alternatives** adds up to three comparisons. Both settings start off.
 
 ```text
-Mixology TIME - Need 3200 Mox, 700 Aga, 4700 Lye
-MAKE MLL (21s now) - +10M +20L
-MMM+MLL (37s now) - finish 3.24s later - +36M +24L
-MMM+MMM+MLL (53s now) - finish 3.94s later - +70M +28L
-Refresh with AAA (21s now) - finish 18.45s later - +10A
+Mixology TIME - Need 900 Mox, 1400 Lye. Aga done.
+MAKE MML+ALA+MLL (53s now) - +42M +28A +56L
+Adding ALA (20% to 40% bonus) gives +6 Mox, +20 Lye.
+Spend 16s more now, save ~16.46s later.
+Close call - MML+MLL would finish 0.46s later.
 ```
 
-In this example, adding MMM takes 16 extra seconds now. The extra resin saves some time on future boards, so the estimated delay in reaching the goal is only 3.24 seconds. Each alternative compares directly with the recommendation. The finish estimate already includes the current delivery.
+Here, making ALA takes 16 seconds. Its Lye and the bigger batch bonus save an estimated 16.46 seconds on later boards. The net advantage is just **0.46 seconds**. The extra Aga doesn’t help this goal.
 
-**Requested order within 2s** explains why the advisor sometimes picks an order even when a refresh would finish slightly sooner. Rounds and Herbs show the estimated difference in deliveries or additional herbs to reach the goal. Differences are averages, so they can be fractional.
+**MAKE** shows the full reward. The explanation counts only resin you still need. An asterisk marks a potion to enhance, **save MAL\*** means keep it unfinished, and **(boosted)** marks an enhanced potion.
 
-The report prioritizes different batch sizes and shows up to three alternatives that the optimizer actually scored. Each comparison uses matching random draws. Close calls get more trials. Orders ruled out before simulation have no score, and the overlay's median forecast can differ from the mean used for ranking.
+**Close call** flags estimates within two seconds. If an off-order refresh would save two seconds or less overall, Time mode favours a requested order. Herbs mode compares refills for this batch and the average difference over the whole run.
 
-## How estimates work
+## How reliable is the estimate?
 
-The planner compares subsets of the live orders, digweed assignments and off-order refreshes. It simulates future boards with level-dependent recipe availability, weighted draws and an estimated spawn rate. Different choices are evaluated with the same random draws. Forecasts run on a background executor. Displayed figures are medians and can vary from actual results. The strategy is an estimate, with no guarantee of a global optimum.
+The advisor simulates future orders and digweed spawns at your current Herblore level. It compares options using the same random draws and gives close decisions more trials. It ranks choices by average cost and displays the median forecast, including the current delivery. Actual results vary with your pace and future boards.
 
-Defaults assume 16 seconds per potion, 5 seconds per delivery, and one digweed spawn every 7 minutes on average during play with 100% collection. Adjust these to your pace. Forecasts hold your level constant, omit banking and refining time, and include the current delivery. The client supplies actual balances after each delivery.
+The defaults allow 16 seconds per potion, including 5 seconds for the base, plus 5 seconds per delivery. The forecast assumes one digweed spawn every 7 minutes on average and 100% pickup. Pre-mixing spends the base time and 10 of each paste now. Only processing time remains when you use the saved base.
 
-Already enhanced potions cannot be identified reliably from inventory alone. If digweed leaves inventory, the forecast assumes you applied it as advised. Identical finished potions may be assigned in board order if their processing was not observed.
+## Feedback and source
 
-## Development
+Mixology Advisor only gives advice. You mix, process and deliver every potion yourself. The plugin sends no game data to external services.
 
-Use JDK 11 and Gradle 8.10. Run `gradle clean build` to compile and run the simulated client checks. The plugin uses the standard RuneLite Plugin Hub build and has no additional runtime dependencies. It displays advice only. It does not perform actions or transmit game data.
+[Report a confusing board](https://github.com/jackjconner/mixology-advisor/issues/new) with your goal, mode, remaining resin, three orders and any digweed or saved potions. Please crop player names and chat out of screenshots.
 
-Game mechanics are documented on the [OSRS Wiki](https://oldschool.runescape.wiki/w/Mastering_Mixology). The [Mastering Mixology plugin](https://github.com/hex-agon/mastering-mixology) was a reference for interpreting the RuneLite order and station identifiers.
+[Source code](https://github.com/jackjconner/mixology-advisor) · [Build and test guide](https://github.com/jackjconner/mixology-advisor/blob/main/CONTRIBUTING.md) · [Strategy comparisons](https://github.com/jackjconner/mixology-advisor/blob/main/BENCHMARK.md) · [OSRS Wiki](https://oldschool.runescape.wiki/w/Mastering_Mixology)
 
-Run `gradle run` from the project directory to start a developer client with the plugin and assertions enabled. Use the [Jagex Accounts sidebar](https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts) to log in. Verify that the lab overlay tracks your orders, updates after delivery, and clears on exit. Try switching objectives during a forecast and turning the plugin off and back on.
+Thanks to the [Mastering Mixology plugin](https://github.com/hex-agon/mastering-mixology) for the reference on order and station identifiers.

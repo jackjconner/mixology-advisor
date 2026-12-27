@@ -22,11 +22,11 @@ final class Planner
         final Aga aga;
         final Lye lye;
         final int seconds;
-        final int delivery;
+        final int delivery, mixSeconds;
         final int interval;
         final int catchRate;
         Settings(Mode mode, Reward reward, int m, int a, int l, Mox mox, Aga aga, Lye lye, int seconds,
-                 int delivery, int interval, int catchRate)
+                 int delivery, int interval, int catchRate, int mixSeconds)
         {
             this.mode = mode;
             this.reward = reward;
@@ -38,6 +38,7 @@ final class Planner
             this.lye = lye;
             this.seconds = seconds;
             this.delivery = delivery;
+            this.mixSeconds = Math.min(seconds, mixSeconds);
             this.interval = interval;
             this.catchRate = catchRate;
         }
@@ -49,16 +50,16 @@ final class Planner
             return mode == other.mode && reward == other.reward && m == other.m && a == other.a &&
                 l == other.l && mox == other.mox && aga == other.aga && lye == other.lye &&
                 seconds == other.seconds && delivery == other.delivery && interval == other.interval &&
-                catchRate == other.catchRate;
+                catchRate == other.catchRate && mixSeconds == other.mixSeconds;
         }
         @Override public int hashCode()
         {
-            return Objects.hash(mode, reward, m, a, l, mox, aga, lye, seconds, delivery, interval, catchRate);
+            return Objects.hash(mode, reward, m, a, l, mox, aga, lye, seconds, delivery, interval, catchRate, mixSeconds);
         }
         static Settings read(AdvisorConfig c)
         {
             return new Settings(c.mode(), c.reward(), c.mox(), c.aga(), c.lye(), c.sourceM(), c.sourceA(),
-                                c.sourceL(), c.seconds(), c.delivery(), c.interval(), c.catchRate());
+                                c.sourceL(), c.seconds(), c.delivery(), c.interval(), c.catchRate(), c.mixSeconds());
         }
         int[] target()
         {
@@ -78,10 +79,22 @@ final class Planner
         final int[] board;
         final boolean held;
         final int mixedMask;
-        final int finishedMask;
+        final int finishedMask, enhancedDone, plainMal;
+        final int[] saved;
+        final boolean room;
         Input(Settings settings, int level, int[] need, int[] stock, int[] board, boolean held, int mixedMask,
               int finishedMask)
         {
+            this(settings, level, need, stock, board, held, mixedMask, finishedMask, new int[CODE.length], 0, 0, true);
+        }
+
+        Input(Settings settings, int level, int[] need, int[] stock, int[] board, boolean held, int mixedMask,
+              int finishedMask, int[] saved, int enhancedDone, int plainMal, boolean room)
+        {
+            this.saved = saved.clone();
+            this.enhancedDone = enhancedDone;
+            this.plainMal = plainMal;
+            this.room = room;
             this.settings = settings;
             this.level = level;
             this.need = need;
@@ -138,9 +151,21 @@ final class Planner
     static final class Action
     {
         final int mask, weed, off, n;
+        final int enhanced, prepared;
+        final boolean premix, needsBase;
         final int[] cost = new int[3], gain = new int[3];
         Action(int[] board, int mask, int weed, int off, int paid)
         {
+            this(board, mask, weed, off, paid, 0, 0, false, false);
+        }
+
+        Action(int[] board, int mask, int weed, int off, int paid, int enhanced, int done,
+               boolean premix, boolean needsBase)
+        {
+            this.enhanced = enhanced;
+            this.prepared = paid & mask & ~done;
+            this.premix = premix;
+            this.needsBase = needsBase;
             this.mask = mask;
             this.weed = weed;
             this.off = off;
@@ -149,8 +174,10 @@ final class Planner
             {
                 System.arraycopy(COST[off], 0, cost, 0, 3);
                 gain[cost[2] > 0 ? 2 : cost[1] > 0 ? 1 : 0] = 10;
-                return;
             }
+            if (needsBase)
+                for (int j = 0; j < 3; j++)
+                    cost[j] += COST[MAL][j];
             for (int i = 0; i < 3; i++)
                 if ((mask & 1 << i) != 0)
                 {
@@ -158,9 +185,16 @@ final class Planner
                     {
                         if ((paid & 1 << i) == 0)
                             cost[j] += COST[board[i]][j];
-                        gain[j] += POINTS[board[i]][j] * (i == weed ? 2 : 1) * (8 + 2 * n) / 10;
+                        gain[j] += POINTS[board[i]][j] * (i == weed || (enhanced & 1 << i) != 0 ? 2 : 1) * (8 + 2 * n) / 10;
                     }
                 }
+        }
+
+        int seconds(Settings settings, int done)
+        {
+            int remaining = n - Integer.bitCount(mask & done);
+            int prep = (needsBase ? 1 : 0) - Integer.bitCount(prepared & ~done);
+            return settings.delivery + remaining * settings.seconds + prep * settings.mixSeconds;
         }
     }
     private final Input in;
@@ -168,8 +202,9 @@ final class Planner
     private final Mode mode;
     private final int[] yields, bag;
     private final double efficiency;
-    private final double[] spawn = new double[4];
-    private final Action[][] cache = new Action[2000][];
+    private final double[] spawn;
+    private final Action[][] cache = new Action[32000][];
+    private final Map<Integer, Action[]> otherSaved = new HashMap<>();
     private final Action[] live;
     private final int size;
     private final double[] weights = new double[3], prices = new double[3];
@@ -196,10 +231,11 @@ final class Planner
             for (int k = 0; k < WEIGHT[i]; k++)
                 pool[len++] = i;
         bag = Arrays.copyOf(pool, len);
-        for (int n = 1; n <= 3; n++)
-            spawn[n] = -Math.expm1(-(n * settings.seconds + settings.delivery) * settings.catchRate /
-                                   (6000.0 * settings.interval));
-        live = options(in.board, in.held, in.mixedMask | in.finishedMask, in.finishedMask);
+        spawn = new double[settings.seconds * 4 + settings.delivery + 1];
+        for (int t = 0; t < spawn.length; t++)
+            spawn[t] = -Math.expm1(-t * settings.catchRate / (6000.0 * settings.interval));
+        live = deliveries(in.board, in.held, in.mixedMask, in.finishedMask,
+            available(in.board, in.saved, in.finishedMask), in.enhancedDone, in.plainMal, in.room, reserved(in.saved));
     }
     static int sum(int[] v)
     {
@@ -213,26 +249,126 @@ final class Planner
     {
         return a[0] >= b[0] && a[1] >= b[1] && a[2] >= b[2];
     }
-    private Action[] options(int[] board, boolean weed, int paid, int required)
+    private static boolean oneRefreshAway(int[] need, int[] gain)
+    {
+        boolean missing = false;
+        for (int i = 0; i < 3; i++)
+        {
+            int left = need[i] - gain[i];
+            if (left <= 0)
+                continue;
+            if (missing || left > 10)
+                return false;
+            missing = true;
+        }
+        return missing;
+    }
+
+    // Use one bit per available copy, not per recipe. A subset may select
+    // the second copy of a duplicate even when the first slot was matched.
+    static int available(int[] board, int[] counts, int exclude)
+    {
+        int bits = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            if ((exclude & 1 << i) != 0 || counts[board[i]] == 0)
+                continue;
+            int left = counts[board[i]];
+            for (int k = 0; k < i; k++)
+                if ((bits & 1 << k) != 0 && board[k] == board[i])
+                    left--;
+            if (left > 0)
+                bits |= 1 << i;
+        }
+        return bits;
+    }
+
+    private static int allocate(int[] board, int bits, int selected)
+    {
+        int used = bits & selected;
+        for (int i = 0; i < 3; i++)
+            if ((bits & ~selected & 1 << i) != 0)
+                for (int k = 0; k < 3; k++)
+                    if ((selected & ~used & 1 << k) != 0 && board[i] == board[k])
+                    {
+                        used |= 1 << k;
+                        break;
+                    }
+        return used;
+    }
+
+    Action[] options(int[] board, boolean weed, int paid, int required)
+    {
+        return deliveries(board, weed, paid, required, 0, 0, 0, true, 0);
+    }
+
+    private Action[] deliveries(int[] board, boolean weed, int mixed, int required, int saved,
+                                int enhancedDone, int plainMal, boolean room, int reserved)
     {
         List<Action> out = new ArrayList<>();
+        int locked = 0, mal = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            if (LEVEL[board[i]] > in.level)
+                locked |= 1 << i;
+            if (board[i] == MAL)
+                mal |= 1 << i;
+        }
         for (int mask = 1; mask <= 7; mask++)
         {
             if ((mask & required) != required)
                 continue;
-            out.add(new Action(board, mask, -1, -1, paid));
-            if (weed)
-                for (int i = 0; i < 3; i++)
-                    if ((mask & 1 << i) != 0)
-                        out.add(new Action(board, mask, i, -1, paid));
+            int unfinished = mask & ~required;
+            int boosted = allocate(board, saved, unfinished);
+            int paid = required | boosted | allocate(board, mixed & ~saved, unfinished & ~boosted);
+            if ((mask & locked & ~paid) != 0)
+                continue;
+            int enhanced = boosted | enhancedDone;
+            out.add(new Action(board, mask, -1, -1, paid, enhanced, required, false, false));
+            if (!weed)
+                continue;
+            for (int i = 0; i < 3; i++)
+                if ((mask & ~enhanced & 1 << i) != 0)
+                    out.add(new Action(board, mask, i, -1, paid, enhanced, required, false, false));
+            if ((mal & mask & ~enhanced) == 0 && in.level >= LEVEL[MAL] && (room || plainMal > 0))
+                out.add(new Action(board, mask, -1, -1, paid, enhanced, required, true, plainMal == 0));
         }
         if (required == 0)
             for (int id = 0; id < CODE.length && LEVEL[id] <= in.level; id++)
-                if (id != board[0] && id != board[1] && id != board[2])
+                if ((reserved & 1 << id) == 0 && id != board[0] && id != board[1] && id != board[2])
+                {
                     out.add(new Action(board, 0, -1, id, 0));
+                    if (weed && id != MAL && in.level >= LEVEL[MAL] && (room || plainMal > 0))
+                        out.add(new Action(board, 0, -1, id, 0, 0, 0, true, plainMal == 0));
+                }
         return out.toArray(new Action[0]);
     }
-    private Action choose(Action[] choices, int[] d, int[] stock, int policy, boolean held)
+
+    private static int reserved(int[] saved)
+    {
+        int mask = 0;
+        for (int id = 0; id < saved.length; id++)
+            if (saved[id] > 0)
+                mask |= 1 << id;
+        return mask;
+    }
+
+    Action[] future(int[] board, boolean held, int[] saved)
+    {
+        int bits = available(board, saved, 0);
+        int key = board[0] * 100 + board[1] * 10 + board[2] + 1000 * (bits + (held ? 8 : 0));
+        int reserved = reserved(saved);
+        if ((reserved & ~(1 << MAL)) != 0)
+            return otherSaved.computeIfAbsent(key + 16000 * reserved,
+                ignored -> deliveries(board, held, 0, 0, bits, 0, 0, true, reserved));
+        if (reserved != 0)
+            key += 16000;
+        if (cache[key] == null)
+            cache[key] = deliveries(board, held, 0, 0, bits, 0, 0, true, reserved);
+        return cache[key];
+    }
+
+    Action choose(Action[] choices, int[] d, int[] stock, int policy, boolean held)
     {
         double[] p = POLICIES[policy % POLICIES.length];
         boolean pricePaste = mode == Mode.HERBS && policy < POLICIES.length;
@@ -249,10 +385,8 @@ final class Planner
             }
             total += weights[i];
         }
-        double marginal = mode == Mode.ROUNDS ? 0
-                          : pricePaste        ? p[0] * efficiency * total / 3
-                                       : settings.seconds / (settings.seconds + settings.delivery / 2.4) *
-                                             p[0] * efficiency * total * 10;
+        double marginal = pricePaste ? p[0] * efficiency * total / 3
+            : settings.seconds / (settings.seconds + settings.delivery / 2.4) * p[0] * efficiency * total * 10;
         double reserve = 0;
         if (held)
             for (int id = 0; id < CODE.length && LEVEL[id] <= in.level; id++)
@@ -267,6 +401,10 @@ final class Planner
         double bestValue = Double.NEGATIVE_INFINITY;
         for (Action a : choices)
         {
+            // Score pre-mixing against all other actions on the live board.
+            // On later boards, reserve it for longer goals with multiple deficits.
+            if (a.premix)
+                continue;
             double value = 0, cost = 0;
             int progress = 0;
             for (int j = 0; j < 3; j++)
@@ -281,7 +419,7 @@ final class Planner
             if (rank < bestRank || (a.weed >= 0 && progress == 0))
                 continue;
             value -= marginal * (pricePaste ? cost : a.n) + (a.weed >= 0 ? reserve : 0);
-            if (a.off >= 0 && mode != Mode.ROUNDS)
+            if (a.off >= 0)
                 value -= 3;
             if (progress == 0)
                 value -= 50 * (a.n - 1);
@@ -300,6 +438,27 @@ final class Planner
                 bestValue = value;
             }
         }
+        // Finishing with three potions can be slower than two singles. Every
+        // future board offers at least 10 of any one resin via order or refresh.
+        if (mode == Mode.TIME && bestRank == 3 && best.n == 3 && settings.seconds > settings.delivery)
+        {
+            Action single = null;
+            for (Action a : choices)
+            {
+                if (a.n != 1 || !oneRefreshAway(d, a.gain))
+                    continue;
+                if (a.off < 0)
+                    return a;
+                single = a;
+            }
+            if (single != null)
+                return single;
+        }
+        if (held && bestRank != 3 && best.weed < 0 && in.level >= LEVEL[MAL]
+            && largest > 100 && sum(d) - largest > 40)
+            for (Action a : choices)
+                if (a.premix && a.mask == best.mask && a.off == best.off)
+                    return a;
         return best;
     }
     // Same 32-bit random stream as the web planner for paired comparisons.
@@ -315,7 +474,7 @@ final class Planner
     {
         return bag[(int)(random() * bag.length)];
     }
-    private static final class Run
+    static final class Run
     {
         final int rounds;
         final int seconds;
@@ -333,12 +492,22 @@ final class Planner
             this.additional = additional;
         }
     }
-    private Run run(int policy, int start, Action first)
+    static void consume(Action a, int[] board, int done, int[] saved)
+    {
+        for (int i = 0; i < 3; i++)
+            if ((a.enhanced & ~done & 1 << i) != 0)
+                saved[board[i]]--;
+        if (a.premix)
+            saved[MAL]++;
+    }
+
+    Run run(int policy, int start, Action first)
     {
         seed = start;
         int[] d = in.need.clone(), stock = in.stock.clone(), used = new int[3];
         boolean held = in.held;
-        int rounds = 0, brews = 0;
+        int[] saved = in.saved.clone(), drawn = new int[3];
+        int rounds = 0, brews = 0, elapsed = 0;
         while (sum(d) > 0)
         {
             // Stop stale work without interrupting RuneLite's shared executor.
@@ -349,23 +518,26 @@ final class Planner
                 a = first == null ? choose(live, d, stock, policy, held) : first;
             else
             {
-                int x = draw(), y = draw(), z = draw();
-                int key = x * 100 + y * 10 + z + (held ? 1000 : 0);
-                if (cache[key] == null)
-                    cache[key] = options(new int[] {x, y, z}, held, 0, 0);
-                a = choose(cache[key], d, stock, policy, held);
+                for (int i = 0; i < 3; i++)
+                    drawn[i] = draw();
+                a = choose(future(drawn, held, saved), d, stock, policy, held);
             }
+            int done = rounds == 0 ? in.finishedMask : 0;
+            consume(a, rounds == 0 ? in.board : drawn, done, saved);
             for (int j = 0; j < 3; j++)
             {
                 d[j] = Math.max(0, d[j] - a.gain[j]);
                 stock[j] = Math.max(0, stock[j] - a.cost[j]);
                 used[j] += a.cost[j];
             }
+            int newBrews = a.n - (rounds == 0 ? Integer.bitCount(in.finishedMask) : 0);
             rounds++;
-            brews += a.n;
-            if (a.weed >= 0)
+            brews += newBrews;
+            int seconds = a.seconds(settings, done);
+            elapsed += seconds;
+            if (a.weed >= 0 || a.premix)
                 held = false;
-            if (random() < spawn[a.n])
+            if (random() < spawn[seconds])
                 held = true;
             if (rounds > 2000 + size * 2)
                 throw new IllegalStateException("No progress");
@@ -377,7 +549,7 @@ final class Planner
             additional[j] = herbs(used[j] - in.stock[j], yields[j]);
             equivalent += (double)used[j] / yields[j];
         }
-        return new Run(rounds, brews * settings.seconds + rounds * settings.delivery, brews, sum(additional),
+        return new Run(rounds, elapsed, brews, sum(additional),
                        equivalent, additional);
     }
     private final class Score implements Comparable<Score>
@@ -395,7 +567,7 @@ final class Planner
             for (int i = 0; i < n; i++)
             {
                 Run r = run(policy, 2647 + offset + i, action);
-                cost += mode == Mode.ROUNDS ? r.rounds : mode == Mode.TIME ? r.seconds : r.herbs;
+                cost += mode == Mode.TIME ? r.seconds : r.herbs;
                 tie += mode == Mode.HERBS ? r.equivalent : r.brews;
             }
         }
@@ -404,8 +576,14 @@ final class Planner
             return cost == other.cost ? Double.compare(tie, other.tie) : Double.compare(cost, other.cost);
         }
     }
-    private int train(int n)
+    private int forecastSize()
     {
+        return Math.max(40, Math.min(500, 12000000 / size));
+    }
+
+    int trainPolicy()
+    {
+        int n = Math.max(8, Math.min(60, (forecastSize() + 5) / 6));
         List<Score> candidates = new ArrayList<>();
         for (int i = 0; i < POLICIES.length * (mode == Mode.HERBS ? 2 : 1); i++)
         {
@@ -429,7 +607,9 @@ final class Planner
         // off-order potion earns more of the only resin still needed.
         if (mode == Mode.TIME && a.off >= 0 && b.off < 0)
             return false;
-        if (a.n != b.n && (mode != Mode.ROUNDS || a.n < b.n))
+        if (a.premix != b.premix || a.enhanced != b.enhanced || a.prepared != b.prepared)
+            return false;
+        if (a.n != b.n)
             return false;
         if (a.weed >= 0 && b.weed < 0 || mode == Mode.HERBS && !covers(b.cost, a.cost))
             return false;
@@ -441,16 +621,20 @@ final class Planner
     private List<Comparison> comparisons = Collections.emptyList();
     private boolean preferredOrder;
 
-    private Action best(int policy)
+    Action best(int policy)
     {
-        if (mode != Mode.HERBS)
+        // A single or pair costs no more time than two deliveries. A triple
+        // must compete with multi-round paths when delivery is cheaper than brewing.
+        if (mode == Mode.TIME && in.mixedMask == 0 && available(in.board, in.saved, 0) == 0)
             for (Action a : live)
-                if (covers(a.gain, in.need))
+                if (covers(a.gain, in.need) && (a.n <= 2 || settings.seconds <= settings.delivery))
                     return choose(live, in.need, in.stock, policy, in.held);
         List<Score> moves = new ArrayList<>();
     outer:
         for (int i = 0; i < live.length; i++)
         {
+            if (live[i].premix && covers(live[i].gain, in.need))
+                continue;
             for (int j = 0; j < live.length; j++)
                 if (dominates(live[j], live[i]) && (j < i || !dominates(live[i], live[j])))
                     continue outer;
@@ -467,9 +651,8 @@ final class Planner
         }
         Collections.sort(moves);
         List<Score> evaluated = new ArrayList<>(moves);
-        double threshold = moves.get(0).cost + n * (mode == Mode.ROUNDS  ? .08
-                                                    : mode == Mode.HERBS ? .15
-                                                                         : Math.max(REQUEST_TOLERANCE_SECONDS, settings.seconds * .25));
+        double threshold = moves.get(0).cost + n * (mode == Mode.HERBS ? .15
+            : Math.max(REQUEST_TOLERANCE_SECONDS, settings.seconds * .25));
         moves.removeIf(s -> s.cost > threshold);
         if (moves.size() > 1)
         {
@@ -513,8 +696,8 @@ final class Planner
     {
         if (size == 0)
             return new Result(null, 0, 0, 0, new int[3]);
-        int n = Math.max(40, Math.min(500, 12000000 / size));
-        int policy = train(Math.max(8, Math.min(60, (n + 5) / 6)));
+        int n = forecastSize();
+        int policy = trainPolicy();
         Action first = best(policy);
         int[][] samples = new int[6][n];
         for (int i = 0; i < n; i++)

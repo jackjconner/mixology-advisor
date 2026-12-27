@@ -14,28 +14,30 @@ import static com.mixologyadvisor.AdvisorConfig.Mode;
 final class OptimizerChat
 {
     private CompletableFuture<Planner.Result> shown;
+    private boolean expanded;
 
     void clear()
     {
         shown = null;
     }
 
-    void update(Client client, boolean enabled, AdvisorOverlay.Frame frame)
+    void update(Client client, boolean enabled, AdvisorOverlay.Frame frame, boolean options)
     {
         if (!enabled)
         {
             clear();
             return;
         }
-        if (shown == frame.job || !frame.job.isDone() || frame.job.isCompletedExceptionally())
+        if ((shown == frame.job && expanded == options) || !frame.job.isDone() || frame.job.isCompletedExceptionally())
             return;
         Planner.Result result = frame.job.getNow(null);
         shown = frame.job;
-        for (String message : lines(frame, result))
+        expanded = options;
+        for (String message : lines(frame, result, options))
             client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", message, "");
     }
 
-    static List<String> lines(AdvisorOverlay.Frame frame, Planner.Result result)
+    static List<String> lines(AdvisorOverlay.Frame frame, Planner.Result result, boolean options)
     {
         List<String> lines = new ArrayList<>();
         Planner.Action pick = result.action;
@@ -46,21 +48,18 @@ final class OptimizerChat
         }
 
         Planner.Settings settings = frame.settings;
-        int[] board = frame.live.board;
         int[] need = frame.live.remaining(settings);
         // Keep pipes out of game messages. The client can strip the entire
         // prefix through the first pipe, including the recipe names.
-        lines.add("Mixology " + settings.mode + " - Need " + need[0] + " Mox, " + need[1]
-            + " Aga, " + need[2] + " Lye" + (frame.live.held ? " (* digweed)" : ""));
-        boolean finishes = true;
-        for (int i = 0; i < 3; i++)
-            finishes &= pick.gain[i] >= need[i];
-        String reason = finishes ? " - Reaches goal"
-            : result.preferredOrder ? " - Requested order within " + Planner.REQUEST_TOLERANCE_SECONDS + "s"
-            : result.comparisons.isEmpty() && settings.mode == Mode.ROUNDS ? " - Most progress this round"
-            : "";
+        lines.add("Mixology " + settings.mode + " - " + DecisionExplanation.targets(need)
+            + (frame.live.held ? " (* digweed)" : ""));
         String instruction = pick.off >= 0 ? "REFRESH with " : "MAKE ";
-        lines.add(instruction + describe(board, pick, settings) + " - " + gains(pick) + reason);
+        lines.add(instruction + describe(frame, pick) + " - " + gains(pick));
+        if (pick.premix)
+            lines.add(storage(pick));
+        DecisionExplanation.append(lines, frame, result, need);
+        if (!options)
+            return lines;
 
         // Show different batch sizes before similar variants of the same one.
         // A refresh is its own category even though it uses one potion.
@@ -80,7 +79,7 @@ final class OptimizerChat
         for (Planner.Comparison comparison : selected.subList(0, Math.min(3, selected.size())))
         {
             Planner.Action other = comparison.alternative;
-            lines.add((other.off >= 0 ? "Refresh with " : "") + describe(board, other, settings)
+            lines.add((other.off >= 0 ? "Refresh with " : "") + describe(frame, other)
                 + " - " + difference(settings.mode, comparison.delta) + " - " + gains(other));
         }
         return lines;
@@ -91,27 +90,38 @@ final class OptimizerChat
         return a.off >= 0 ? 1 : 1 << a.n;
     }
 
-    private static String describe(int[] board, Planner.Action a, Planner.Settings settings)
+    static String storage(Planner.Action a)
+    {
+        return (a.needsBase ? "Mix MAL and add digweed." : "Add digweed to your existing MAL.")
+            + " Keep it unfinished for a later order.";
+    }
+
+    static String recipes(int[] board, Planner.Action a)
     {
         StringJoiner names = new StringJoiner("+");
         if (a.off >= 0)
             names.add(CODE[a.off]);
         for (int i = 0; i < 3; i++)
             if ((a.mask & (1 << i)) != 0)
-                names.add(CODE[board[i]] + (a.weed == i ? "*" : ""));
-        String cost = settings.mode == Mode.TIME ? " (" + (a.n * settings.seconds + settings.delivery) + "s now)" : "";
-        return names + cost;
+                names.add(CODE[board[i]] + (a.weed == i ? "*" : (a.enhanced & 1 << i) != 0 ? " (boosted)" : ""));
+        return names + (a.premix ? " + save MAL*" : "");
     }
 
-    private static String difference(Mode mode, double delta)
+    private static String describe(AdvisorOverlay.Frame frame, Planner.Action a)
+    {
+        Planner.Settings settings = frame.settings;
+        String cost = settings.mode == Mode.TIME ? " (" + a.seconds(settings, frame.done) + "s now)" : "";
+        return recipes(frame.live.board, a) + cost;
+    }
+
+    static String difference(Mode mode, double delta)
     {
         String amount = String.format(Locale.ROOT, "%.2f", Math.abs(delta));
         if (amount.equals("0.00"))
-            return mode == Mode.TIME ? "same ETA" : mode == Mode.HERBS ? "same herbs" : "same rounds";
+            return mode == Mode.TIME ? "same ETA" : "same herbs";
         if (mode == Mode.TIME)
             return "finish " + amount + "s " + (delta > 0 ? "later" : "sooner");
-        String unit = mode == Mode.HERBS ? "herb" : "round";
-        return amount + (delta > 0 ? " more " : " fewer ") + unit + (amount.equals("1.00") ? "" : "s");
+        return amount + (delta > 0 ? " more " : " fewer ") + "herb" + (amount.equals("1.00") ? "" : "s");
     }
 
     private static String gains(Planner.Action action)

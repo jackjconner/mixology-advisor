@@ -16,6 +16,8 @@ import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.tooltip.Tooltip;
 import net.runelite.client.ui.overlay.tooltip.TooltipManager;
 import static com.mixologyadvisor.Data.*;
+import static com.mixologyadvisor.AdvisorConfig.Estimate;
+import static com.mixologyadvisor.AdvisorConfig.Mode;
 
 final class AdvisorOverlay extends Overlay
 {
@@ -27,8 +29,15 @@ final class AdvisorOverlay extends Overlay
         final int done;
         final boolean spent;
         final boolean details;
+        final Estimate metric;
         Frame(Live live, Planner.Settings settings, CompletableFuture<Planner.Result> job, int done, boolean spent,
               boolean details)
+        {
+            this(live, settings, job, done, spent, details, Estimate.OBJECTIVE);
+        }
+
+        Frame(Live live, Planner.Settings settings, CompletableFuture<Planner.Result> job, int done, boolean spent,
+              boolean details, Estimate metric)
         {
             this.live = live;
             this.settings = settings;
@@ -36,6 +45,7 @@ final class AdvisorOverlay extends Overlay
             this.done = done;
             this.spent = spent;
             this.details = details;
+            this.metric = metric;
         }
     }
 
@@ -111,7 +121,7 @@ final class AdvisorOverlay extends Overlay
             return;
         }
         skip = 7 & ~a.mask;
-        estimate = duration(result.seconds);
+        estimate = estimate(f.metric, f.settings.mode, result);
         Live s = f.live;
         if (a.off >= 0)
             hint = (s.finished[a.off] > 0 ? "Deliver " : s.bases[a.off] > 0 ? "Process " : "Refresh with ") + CODE[a.off];
@@ -122,16 +132,69 @@ final class AdvisorOverlay extends Overlay
         else
             hint = supplyHint(s, a, f.done);
 
+        if (a.premix)
+            hint = (a.needsBase ? "Mix MAL + digweed" : "Add digweed to MAL") + ", keep unfinished"
+                + (a.off >= 0 ? " · " + hint : "");
+        else if ((a.enhanced & ~f.done) != 0)
+            hint = appendHint(hint, "Use boosted " + CODE[s.board[Integer.numberOfTrailingZeros(a.enhanced & ~f.done)]]);
+        else if (s.boostedBases[MAL] > 0)
+            hint = appendHint(hint, s.boostedBases[MAL] + " MAL saved");
+
         if (f.details)
+            tooltip = details(f, result);
+    }
+
+    private static String appendHint(String hint, String text)
+    {
+        return hint == null ? text : hint + " · " + text;
+    }
+
+    static String estimate(Estimate metric, Mode mode, Planner.Result result)
+    {
+        if (metric == Estimate.TIME_AND_ROUNDS)
+            return duration(result.seconds) + " · " + count(result.rounds, "round");
+        if (metric == Estimate.OBJECTIVE && mode == Mode.HERBS)
+            return "~" + count(result.herbs, "extra herb");
+        return duration(result.seconds);
+    }
+
+    private static String count(int n, String unit)
+    {
+        return n + " " + unit + (n == 1 ? "" : "s");
+    }
+
+    static String details(Frame f, Planner.Result r)
+    {
+        Live s = f.live;
+        Planner.Action a = r.action;
+        int[] need = s.remaining(f.settings);
+        StringBuilder text = new StringBuilder();
+        text.append(f.settings.reward).append(" · ").append(f.settings.mode)
+            .append("</br>").append(duration(r.seconds)).append(" · ").append(count(r.rounds, "round"))
+            .append(" · ").append(count(r.herbs, "extra herb"))
+            .append("</br>").append(a.off >= 0 ? "Refresh with " : "Deliver ")
+            .append(OptimizerChat.recipes(s.board, a));
+        if (a.n > 1)
+            text.append(" (+").append((a.n - 1) * 20).append("% batch)");
+        if (a.premix)
+            text.append("</br>").append(OptimizerChat.storage(a));
+        if (a.weed >= 0)
+            text.append("</br>* Digweed on ").append(CODE[s.board[a.weed]]);
+        String[] labels = {"Mox", "Aga", "Lye"};
+        for (int j = 0; j < 3; j++)
+            text.append("</br>").append(labels[j]).append("  ").append(s.points[j]).append(" + ")
+                .append(a.gain[j]).append("    ").append(Math.max(0, need[j] - a.gain[j])).append(" left");
+        text.append("</br>Paste (M/A/L)  ").append(amounts(s.stock));
+        if (r.preferredOrder)
+            text.append("</br>Requested order within ").append(Planner.REQUEST_TOLERANCE_SECONDS).append("s");
+        if (!r.comparisons.isEmpty())
         {
-            tooltip = f.settings.reward + " · " + f.settings.mode
-                + "</br>" + result.rounds + " rounds · " + result.herbs + " extra herbs"
-                + "</br>Mox / Aga / Lye"
-                + "</br>Resin  " + amounts(s.points)
-                + "</br>Paste  " + amounts(s.stock)
-                + "</br>Need  " + amounts(s.remaining(f.settings))
-                + "</br>Earn  " + amounts(a.gain) + " (+" + (a.n - 1) * 20 + "%)";
+            Planner.Comparison next = r.comparisons.get(0);
+            text.append("</br>").append(next.alternative.off >= 0 ? "Refresh with " : "Compare ")
+                .append(OptimizerChat.recipes(s.board, next.alternative)).append(" · ")
+                .append(OptimizerChat.difference(f.settings.mode, next.delta));
         }
+        return text.toString();
     }
 
     private static String supplyHint(Live s, Planner.Action a, int done)

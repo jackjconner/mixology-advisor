@@ -37,3 +37,26 @@ tasks.register('run', JavaExec) {
     jvmArgs '-ea'
     args '--developer-mode', '--debug'
 }
+
+tasks.register('evaluate', JavaExec) {
+    group = 'verification'
+    description = 'Compare decisions against all first deliveries on held-out simulated boards'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mixologyadvisor.ForecastEvaluation'
+}
+
+tasks.register('evaluateDigweed', JavaExec) {
+    group = 'verification'
+    description = 'Compare spending digweed now, pre-mixing MAL and holding loose digweed'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mixologyadvisor.DigweedEvaluation'
+}
+
+tasks.register('benchmarkStrategies', JavaExec) {
+    group = 'verification'
+    description = 'Compare the five pinned Mastering Mixology Strategy tables with both Advisor objectives'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mixologyadvisor.StrategyBenchmark'
+    maxHeapSize = '768m'
+    args(providers.gradleProperty('trials').getOrElse('plain=20000 pouch=20000 late=20000 green=100000 check=2048 live=2048 replan=48').split(' '))
+}

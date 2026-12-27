@@ -37,9 +37,11 @@ final class Live
     static final int[] PASTE = {MM_MOX_PASTE, MM_AGA_PASTE, MM_LYE_PASTE};
     final int[] board = new int[3], station = new int[3], points = new int[3], hopper = new int[3],
                 stock = new int[3];
-    final int[] bases = new int[10], finished = new int[10], processing = new int[3];
+    final int[] bases = new int[10], finished = new int[10], processing = {-1, -1, -1};
+    final int[] boostedBases = new int[10], boostedFinished = new int[10];
+    boolean room = true;
     int level, spawn = -1;
-    boolean held;
+    boolean held, inventoryMissing;
 
     static int recipe(int raw)
     {
@@ -53,9 +55,6 @@ final class Live
         Widget hud = client.getWidget(InterfaceID.MM_OVERLAY, 0);
         if (hud == null || hud.isSelfHidden())
             return null;
-        ItemContainer bag = client.getItemContainer(InventoryID.INV);
-        if (bag == null)
-            return null;
         Live s = new Live();
         s.level = Math.min(99, client.getBoostedSkillLevel(Skill.HERBLORE));
         if (s.level < 60)
@@ -68,13 +67,22 @@ final class Live
                 return null;
             s.points[j] = client.getVarpValue(RESIN[j]);
             s.hopper[j] = client.getVarbitValue(HOPPER[j]);
-            s.stock[j] = s.hopper[j] + bag.count(PASTE[j]);
+            s.stock[j] = s.hopper[j];
             s.processing[j] = recipe(client.getVarbitValue(MACHINES[j]));
         }
-        s.held = bag.contains(MM_LAB_SPECIAL_HERB);
         for (int j = 0; j < 4; j++)
             if (client.getVarbitValue(PLANTS[j]) == 1)
                 s.spawn = j;
+        // An empty inventory can have no container until the first item arrives.
+        // The order board, resin and hopper are already usable on their own.
+        ItemContainer bag = client.getItemContainer(InventoryID.INV);
+        s.inventoryMissing = bag == null;
+        if (bag == null)
+            return s;
+        for (int j = 0; j < 3; j++)
+            s.stock[j] += bag.count(PASTE[j]);
+        s.room = bag.count() < 28;
+        s.held = bag.contains(MM_LAB_SPECIAL_HERB);
         for (int i = 0; i < 10; i++)
         {
             s.bases[i] = bag.count(BASES[i]);
@@ -132,12 +140,29 @@ final class Live
             }
         return match(finished, prefer, 0);
     }
+    int unfinished(int id)
+    {
+        int count = bases[id];
+        for (int machine : processing)
+            if (machine == id)
+                count++;
+        return count;
+    }
+    int plainMal()
+    {
+        return Math.max(0, bases[Data.MAL] - boostedBases[Data.MAL]);
+    }
     int mixed(int done, int preferred)
     {
-        return match(bases, preferred, done);
+        int[] counts = bases.clone();
+        for (int machine : processing)
+            if (machine >= 0)
+                counts[machine]++;
+        return match(counts, preferred, done);
     }
     Planner.Input input(Planner.Settings settings, int done, int mixed)
     {
-        return new Planner.Input(settings, level, remaining(settings), stock, board, held, mixed, done);
+        return new Planner.Input(settings, level, remaining(settings), stock, board, held, mixed, done,
+            boostedBases, match(boostedFinished, done, 7 & ~done), plainMal(), room);
     }
 }
