@@ -2,11 +2,20 @@
 
 ## Development
 
-Use JDK 11 and Gradle 8.10. Run `gradle clean build` to compile and run the simulated client checks. The plugin uses the standard RuneLite Plugin Hub build and has no additional runtime dependencies. It displays advice only. It does not perform actions or transmit game data.
+Use JDK 11 and Gradle 8.10. Run `gradle clean build` to compile and run the simulated client checks. The plugin uses the standard RuneLite Plugin Hub build and has no additional runtime dependencies. It gives advice locally and never performs game actions. The optional feedback button opens a browser draft. The player decides whether to submit it.
 
 Game mechanics are documented on the [OSRS Wiki](https://oldschool.runescape.wiki/w/Mastering_Mixology). The [Mastering Mixology plugin](https://github.com/hex-agon/mastering-mixology) was a reference for interpreting the RuneLite order and station identifiers.
 
 Run `gradle run` from the project directory to start a developer client with the plugin and assertions enabled. Use the [Jagex Accounts sidebar](https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts) to log in. Verify that the lab overlay tracks your orders, updates after delivery, and clears on exit. Try switching objectives during a forecast and turning the plugin off and back on.
+
+## Replaying a reported board
+
+1. Copy only the single `MA1|...` line from **View replay data** or the private report’s replay field into `build/recommendation.txt`. Create the build directory if needed. Keep the message and original report private.
+2. Run `gradle replayRecommendation` before cleaning the build directory. Compare the reported choice and resin with the current planner’s output. A difference alone does not establish a bug. Check the goal, bonus, saved potions and the cost of the extra work. For close calls, compare alternatives on the same future boards.
+3. Once you can justify the expected result independently, minimize the case and remove any identifying details. Add one row to [recommendations.txt](src/test/resources/recommendations.txt) with the **expected action**, **expected Mox,Aga,Lye gain** and **sanitized MA1 line**, separated by spaces. Add a comment explaining why the expected result wins. Use a dedicated test for equivalent choices.
+4. Run `gradle test`. For a fix, check that the new case fails on the old planner and passes with the fix. Never commit a player's message or treat the reported decision as the expected answer.
+
+The action fields are `orderMask,refreshRecipe,digweedSlot,premix,enhancedMask,needsBase`. The three order bits are 1, 2 and 4 from top to bottom. Recipe and slot indices start at 0, with -1 for none. Flags use 0 or 1. For example, `4,-1,-1,0,0,0 0,0,20` selects the third order alone for 20 Lye.
 
 ## Evaluating recommendations
 

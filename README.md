@@ -73,9 +73,11 @@ The defaults allow 16 seconds per potion, including 5 seconds for the base, plus
 
 ## Feedback and source
 
-Mixology Advisor only gives advice. You mix, process and deliver every potion yourself. The plugin sends no game data to external services.
+**[Send anonymous feedback](https://mixology-advisor-feedback.aquaticgull1024.chatgpt.site/)** about a recommendation, bug or idea. No account or email is required. For a public discussion, [open a GitHub issue](https://github.com/jackjconner/mixology-advisor/issues/new).
 
-[Report a confusing board](https://github.com/jackjconner/mixology-advisor/issues/new) with your goal, mode, remaining resin, three orders and any digweed or saved potions. Please crop player names and chat out of screenshots.
+If a recommendation looks wrong, click the **flask** in RuneLite’s toolbar while the board is still active. Choose **Report bad recommendation**, explain what you would make instead and review the draft before sending. You can remove the board or choose **General feedback** to start without one. Hide the flask under **Display and debug → Feedback button**.
+
+The advisor runs locally. A report can include the orders, stations, goal, mode, remaining resin, paste, Herblore level, pace, herbs, digweed, potion state and the advisor’s reasoning. The draft opens in your browser and the form saves it only when you press **Send anonymous feedback**. The attachment excludes player names and chat. Please leave personal details out of your message. The maintainer can replay reported boards and use sanitized examples in public regression tests.
 
 [Source code](https://github.com/jackjconner/mixology-advisor) · [Build and test guide](https://github.com/jackjconner/mixology-advisor/blob/main/CONTRIBUTING.md) · [Strategy comparisons](https://github.com/jackjconner/mixology-advisor/blob/main/BENCHMARK.md) · [OSRS Wiki](https://oldschool.runescape.wiki/w/Mastering_Mixology)
 

@@ -171,4 +171,11 @@ public interface AdvisorConfig extends Config {
     {
         return false;
     }
+
+    @ConfigItem(position = 21, section = DISPLAY, keyName = "feedbackButton", name = "Feedback button",
+                description = "Show the flask in the RuneLite toolbar to send anonymous feedback or report a recommendation")
+    default boolean feedbackButton()
+    {
+        return true;
+    }
 }

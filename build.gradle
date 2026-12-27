@@ -60,3 +60,10 @@ tasks.register('benchmarkStrategies', JavaExec) {
     maxHeapSize = '768m'
     args(providers.gradleProperty('trials').getOrElse('plain=20000 pouch=20000 late=20000 green=100000 check=2048 live=2048 replan=48').split(' '))
 }
+
+tasks.register('replayRecommendation', JavaExec) {
+    group = 'verification'
+    description = 'Replay a private MA1 board from build/recommendation.txt'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mixologyadvisor.RecommendationReplay'
+}

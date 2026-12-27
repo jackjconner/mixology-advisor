@@ -1,0 +1,3 @@
+# Reviewed action and gain, then a sanitized replay. The original report is not the oracle.
+# Need 28 Lye. Two singles take 42s. A triple takes 53s. Synthetic report of the slower choice.
+4,-1,-1,0,0,0 0,0,20 MA1|TIME|CUSTOM_TOTALS|60|0,0,28|0,0,0|0,1,2|0,1,2|0,0,0,0,0,1|0,0,0,0,0,0,0,0,0,0|HARRALANDER,TORSTOL,SNAPDRAGON|16,5,7,0,5|0,0,28|7,-1,-1,0,0,0|28,28,28

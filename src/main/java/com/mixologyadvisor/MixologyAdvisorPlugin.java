@@ -15,6 +15,10 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.util.ImageUtil;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -26,6 +30,8 @@ import org.slf4j.LoggerFactory;
 public final class MixologyAdvisorPlugin extends Plugin
 {
     @Inject Client client;
+    @Inject ClientToolbar toolbar;
+    private NavigationButton feedbackButton;
     @Inject AdvisorConfig config;
     @Inject OverlayManager overlays;
     @Inject AdvisorOverlay overlay;
@@ -43,6 +49,31 @@ public final class MixologyAdvisorPlugin extends Plugin
     @Override protected void startUp()
     {
         overlays.add(overlay);
+        updateFeedbackButton(config.feedbackButton());
+    }
+
+    @Subscribe public void onConfigChanged(ConfigChanged event)
+    {
+        if ("mixologyadvisor".equals(event.getGroup()) && "feedbackButton".equals(event.getKey()))
+            updateFeedbackButton(config.feedbackButton());
+    }
+
+    private synchronized void updateFeedbackButton(boolean visible)
+    {
+        if (visible && feedbackButton == null)
+        {
+            feedbackButton = NavigationButton.builder()
+                .tooltip("Mixology Advisor feedback")
+                .icon(ImageUtil.loadImageResource(getClass(), "feedback.png"))
+                .onClick(() -> Feedback.open(session.reportFrame(overlay.frame)))
+                .build();
+            toolbar.addNavigation(feedbackButton);
+        }
+        else if (!visible && feedbackButton != null)
+        {
+            toolbar.removeNavigation(feedbackButton);
+            feedbackButton = null;
+        }
     }
     private void clear()
     {
@@ -55,6 +86,7 @@ public final class MixologyAdvisorPlugin extends Plugin
     @Override protected synchronized void shutDown()
     {
         clear();
+        updateFeedbackButton(false);
         overlays.remove(overlay);
         clientThread.invoke(overlay::reset);
     }
@@ -119,6 +151,14 @@ public final class MixologyAdvisorPlugin extends Plugin
     {
         private CompletableFuture<Planner.Result> job;
         final Enhancements enhancements = new Enhancements();
+        // Retain the original inputs while the same advice stays on screen.
+        private volatile AdvisorOverlay.Frame original;
+        AdvisorOverlay.Frame reportFrame(AdvisorOverlay.Frame current)
+        {
+            AdvisorOverlay.Frame start = original;
+            return current != null && start != null && start.job == current.job ? start : null;
+        }
+
         private Live previous;
         private Planner.Settings settings;
         private int done;
@@ -128,6 +168,7 @@ public final class MixologyAdvisorPlugin extends Plugin
         {
             if (job != null)
                 job.cancel(false);
+            original = null;
             job = null;
             enhancements.clear();
             previous = null;
@@ -188,7 +229,11 @@ public final class MixologyAdvisorPlugin extends Plugin
             }
             previous = live;
             settings = options;
-            return new AdvisorOverlay.Frame(live, options, job, done, spent, config.details(), config.estimate());
+            AdvisorOverlay.Frame frame = new AdvisorOverlay.Frame(live, options, job, done, spent,
+                config.details(), config.estimate());
+            if (original == null || original.job != job)
+                original = frame;
+            return frame;
         }
     }
 }
