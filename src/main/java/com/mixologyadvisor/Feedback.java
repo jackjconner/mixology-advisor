@@ -61,7 +61,7 @@ final class Feedback
         StringJoiner orders = new StringJoiner(", ");
         for (int i = 0; i < 3; i++)
             orders.add(Data.CODE[in.board[i]] + " (" + Live.STATIONS[live.station[i]] + ")");
-        return "Orders  " + orders + "\nGoal  " + s.reward
+        return "Orders  " + orders + "\nGoal  " + s.goalLabel
             + (s.reward == Reward.CUSTOM_TOTALS ? " (M/A/L) " + csv(s.target()) : "")
             + " | Herblore " + in.level
             + "\nPaste (M/A/L)  " + csv(in.stock) + " | Digweed " + (in.held ? "held" : "none")

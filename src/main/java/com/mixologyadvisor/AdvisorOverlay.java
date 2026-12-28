@@ -169,7 +169,7 @@ final class AdvisorOverlay extends Overlay
         Planner.Action a = r.action;
         int[] need = s.remaining(f.settings);
         StringBuilder text = new StringBuilder();
-        text.append(f.settings.reward).append(" · ").append(f.settings.mode)
+        text.append(f.settings.goalLabel.replace(" + ", "</br>+ ")).append(" · ").append(f.settings.mode)
             .append("</br>").append(duration(r.seconds)).append(" · ").append(count(r.rounds, "round"))
             .append(" · ").append(count(r.herbs, "extra herb"))
             .append("</br>").append(a.off >= 0 ? "Refresh with " : "Deliver ")

@@ -21,6 +21,12 @@ Hover over the estimate below the paste counters to see the batch bonus, how muc
 
 **Show estimate** follows your chosen objective by default. You can display time or time and rounds in either mode. Older profiles set to Rounds now use Time.
 
+### Saving for several rewards
+
+Keep one reward in **Goal** and select the rest in **Additional goals**. For example, Reagent pouch and Potion storage together cost **21,550 Mox, 17,500 Aga and 24,050 Lye**. Both modes plan for the combined cost and subtract your unspent resin once. Hover over the estimate to see your selections.
+
+Each reward counts once. The full outfit includes its three pieces. Add **Custom totals** to keep extra resin after all purchases. **Remove rewards after buying them** so the advisor can account for your lower balance. If you buy the primary goal first, move another selection into Goal and clear its duplicate.
+
 ## Why make a Mox potion when I only need Lye?
 
 Suppose you need **24 more Lye** and have no digweed. Your orders are LLL, MMM and AAA. The bonus applies to the entire delivery, so a second order can finish your goal even if you have plenty of Mox.

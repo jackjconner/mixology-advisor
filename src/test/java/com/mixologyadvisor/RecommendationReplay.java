@@ -21,7 +21,7 @@ final class RecommendationReplay
         Mode mode = Mode.valueOf(parts[1]);
         Reward reward = Reward.valueOf(parts[2]);
         int level = integer(parts[3], 60, 99);
-        int[] need = vector(parts[4], 3, 100000);
+        int[] need = vector(parts[4], 3, 200000);
         int[] stock = vector(parts[5], 3, Integer.MAX_VALUE);
         int[] board = vector(parts[6], 3, Data.CODE.length - 1);
         stations = vector(parts[7], 3, Live.STATIONS.length - 1);
@@ -34,7 +34,7 @@ final class RecommendationReplay
         check(herbs.length == 3);
         int[] pace = vector(parts[11], 5, 120);
         check(pace[0] >= 1 && pace[2] >= 1 && pace[2] <= 60 && pace[3] <= 100 && pace[4] <= pace[0]);
-        int[] goal = vector(parts[12], 3, 100000);
+        int[] goal = vector(parts[12], 3, 200000);
         Planner.Settings settings = new Planner.Settings(mode, reward, goal[0], goal[1], goal[2],
             Mox.valueOf(herbs[0]), Aga.valueOf(herbs[1]), Lye.valueOf(herbs[2]),
             pace[0], pace[1], pace[2], pace[3], pace[4]);

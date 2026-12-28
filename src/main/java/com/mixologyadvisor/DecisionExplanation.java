@@ -34,7 +34,7 @@ final class DecisionExplanation
             finishes &= pick.gain[j] >= need[j];
         if (finishes)
         {
-            lines.add("This delivery reaches your " + frame.settings.reward + " goal.");
+            lines.add("This delivery reaches your " + frame.settings.shortGoal() + " goal.");
             return;
         }
         if (result.comparisons.isEmpty())

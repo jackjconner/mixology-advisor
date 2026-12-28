@@ -43,7 +43,7 @@ final class OptimizerChat
         Planner.Action pick = result.action;
         if (pick == null)
         {
-            lines.add(frame.settings.reward + " resin goal reached.");
+            lines.add(frame.settings.shortGoal() + " resin goal reached.");
             return lines;
         }
 

@@ -1,5 +1,7 @@
 package com.mixologyadvisor;
 
+import java.util.Collections;
+import java.util.Set;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
@@ -22,7 +24,7 @@ public interface AdvisorConfig extends Config {
     }
 
     @ConfigSection(name = "Custom resin targets", position = 3, closedByDefault = true,
-        description = "Used only when Goal is Custom totals. Enter final balances, including resin you already have.")
+        description = "Select Custom totals to include these balances on top of your selected rewards.")
     String CUSTOM = "custom";
 
     @ConfigSection(name = "Herbs for refills", position = 7, closedByDefault = true,
@@ -53,7 +55,14 @@ public interface AdvisorConfig extends Config {
         return Reward.REAGENT_POUCH;
     }
 
-    @ConfigItem(position = 2, keyName = "estimate", name = "Show estimate",
+    @ConfigItem(position = 2, keyName = "additionalGoals", name = "Additional goals",
+                description = "Add these costs to Goal. Duplicates count once. Remove rewards after buying them.")
+    default Set<Reward> additionalGoals()
+    {
+        return Collections.emptySet();
+    }
+
+    @ConfigItem(position = 3, keyName = "estimate", name = "Show estimate",
                 description = "Objective shows the selected goal metric. Changing this display does not change the strategy.")
     default Estimate estimate()
     {
@@ -61,7 +70,7 @@ public interface AdvisorConfig extends Config {
     }
 
     @Range(max = 100000)
-    @ConfigItem(position = 4, section = CUSTOM, keyName = "mox", name = "Mox target",
+    @ConfigItem(position = 5, section = CUSTOM, keyName = "mox", name = "Mox target",
                 description = "Final Mox resin target for Custom totals")
     default int
     mox()
@@ -70,7 +79,7 @@ public interface AdvisorConfig extends Config {
     }
 
     @Range(max = 100000)
-    @ConfigItem(position = 5, section = CUSTOM, keyName = "aga", name = "Aga target",
+    @ConfigItem(position = 6, section = CUSTOM, keyName = "aga", name = "Aga target",
                 description = "Final Aga resin target for Custom totals")
     default int
     aga()
@@ -79,7 +88,7 @@ public interface AdvisorConfig extends Config {
     }
 
     @Range(max = 100000)
-    @ConfigItem(position = 6, section = CUSTOM, keyName = "lye", name = "Lye target",
+    @ConfigItem(position = 7, section = CUSTOM, keyName = "lye", name = "Lye target",
                 description = "Final Lye resin target for Custom totals")
     default int
     lye()
@@ -87,21 +96,21 @@ public interface AdvisorConfig extends Config {
         return 0;
     }
 
-    @ConfigItem(position = 8, section = REFILLS, keyName = "sourceM", name = "Mox herb",
+    @ConfigItem(position = 9, section = REFILLS, keyName = "sourceM", name = "Mox herb",
                 description = "Herb you plan to refine for more Mox")
     default Mox
     sourceM()
     {
         return Mox.HARRALANDER;
     }
-    @ConfigItem(position = 9, section = REFILLS, keyName = "sourceA", name = "Aga herb",
+    @ConfigItem(position = 10, section = REFILLS, keyName = "sourceA", name = "Aga herb",
                 description = "Herb you plan to refine for more Aga")
     default Aga
     sourceA()
     {
         return Aga.TORSTOL;
     }
-    @ConfigItem(position = 10, section = REFILLS, keyName = "sourceL", name = "Lye herb",
+    @ConfigItem(position = 11, section = REFILLS, keyName = "sourceL", name = "Lye herb",
                 description = "Herb you plan to refine for more Lye")
     default Lye
     sourceL()
@@ -110,7 +119,7 @@ public interface AdvisorConfig extends Config {
     }
 
     @Range(min = 1, max = 120)
-    @ConfigItem(position = 12, section = PACE, keyName = "seconds", name = "Seconds per potion",
+    @ConfigItem(position = 13, section = PACE, keyName = "seconds", name = "Seconds per potion",
                 description = "Average mixing and processing time")
     default int
     seconds()
@@ -118,7 +127,7 @@ public interface AdvisorConfig extends Config {
         return 16;
     }
     @Range(max = 120)
-    @ConfigItem(position = 13, section = PACE, keyName = "mixSeconds", name = "Seconds to mix base",
+    @ConfigItem(position = 14, section = PACE, keyName = "mixSeconds", name = "Seconds to mix base",
                 description = "Part of potion time spent on the unfinished base. Pre-mixing pays this portion early.")
     default int mixSeconds()
     {
@@ -126,7 +135,7 @@ public interface AdvisorConfig extends Config {
     }
 
     @Range(max = 120)
-    @ConfigItem(position = 14, section = PACE, keyName = "delivery", name = "Seconds per delivery",
+    @ConfigItem(position = 15, section = PACE, keyName = "delivery", name = "Seconds per delivery",
                 description = "Additional time per board")
     default int
     delivery()
@@ -134,7 +143,7 @@ public interface AdvisorConfig extends Config {
         return 5;
     }
     @Range(min = 1, max = 60)
-    @ConfigItem(position = 15, section = PACE, keyName = "interval", name = "Minutes per spawn",
+    @ConfigItem(position = 16, section = PACE, keyName = "interval", name = "Minutes per spawn",
                 description = "Estimated average time between spawns during active play")
     default int
     interval()
@@ -142,7 +151,7 @@ public interface AdvisorConfig extends Config {
         return 7;
     }
     @Range(max = 100)
-    @ConfigItem(position = 16, section = PACE, keyName = "catchRate", name = "Digweed pickup %",
+    @ConfigItem(position = 17, section = PACE, keyName = "catchRate", name = "Digweed pickup %",
                 description = "Set to 0 to ignore future spawns. Held digweed still counts.")
     default int
     catchRate()
@@ -150,7 +159,7 @@ public interface AdvisorConfig extends Config {
         return 100;
     }
 
-    @ConfigItem(position = 18, section = DISPLAY, keyName = "details", name = "Details on hover",
+    @ConfigItem(position = 19, section = DISPLAY, keyName = "details", name = "Details on hover",
                 description = "Hover over the estimate for the recommended batch, remaining resin and alternatives")
     default boolean
     details()
@@ -158,21 +167,21 @@ public interface AdvisorConfig extends Config {
         return true;
     }
 
-    @ConfigItem(position = 19, section = DISPLAY, keyName = "debug", name = "Optimizer debug",
+    @ConfigItem(position = 20, section = DISPLAY, keyName = "debug", name = "Optimizer debug",
                 description = "Explain the recommended delivery and the closest alternative in local chat")
     default boolean debug()
     {
         return false;
     }
 
-    @ConfigItem(position = 20, section = DISPLAY, keyName = "debugOptions", name = "List alternatives",
+    @ConfigItem(position = 21, section = DISPLAY, keyName = "debugOptions", name = "List alternatives",
                 description = "Append up to three detailed comparisons when Optimizer debug is on")
     default boolean debugOptions()
     {
         return false;
     }
 
-    @ConfigItem(position = 21, section = DISPLAY, keyName = "feedbackButton", name = "Feedback button",
+    @ConfigItem(position = 22, section = DISPLAY, keyName = "feedbackButton", name = "Feedback button",
                 description = "Show the flask in the RuneLite toolbar to send anonymous feedback or report a recommendation")
     default boolean feedbackButton()
     {

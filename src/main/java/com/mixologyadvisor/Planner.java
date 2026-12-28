@@ -15,6 +15,7 @@ final class Planner
     {
         final Mode mode;
         final Reward reward;
+        final String goalLabel;
         final int m;
         final int a;
         final int l;
@@ -28,8 +29,15 @@ final class Planner
         Settings(Mode mode, Reward reward, int m, int a, int l, Mox mox, Aga aga, Lye lye, int seconds,
                  int delivery, int interval, int catchRate, int mixSeconds)
         {
+            this(mode, reward, m, a, l, mox, aga, lye, seconds, delivery, interval, catchRate, mixSeconds,
+                reward.toString());
+        }
+        private Settings(Mode mode, Reward reward, int m, int a, int l, Mox mox, Aga aga, Lye lye, int seconds,
+                         int delivery, int interval, int catchRate, int mixSeconds, String goalLabel)
+        {
             this.mode = mode;
             this.reward = reward;
+            this.goalLabel = goalLabel;
             this.m = m;
             this.a = a;
             this.l = l;
@@ -47,19 +55,43 @@ final class Planner
             if (!(obj instanceof Settings))
                 return false;
             Settings other = (Settings)obj;
-            return mode == other.mode && reward == other.reward && m == other.m && a == other.a &&
+            return mode == other.mode && reward == other.reward && goalLabel.equals(other.goalLabel) && m == other.m && a == other.a &&
                 l == other.l && mox == other.mox && aga == other.aga && lye == other.lye &&
                 seconds == other.seconds && delivery == other.delivery && interval == other.interval &&
                 catchRate == other.catchRate && mixSeconds == other.mixSeconds;
         }
         @Override public int hashCode()
         {
-            return Objects.hash(mode, reward, m, a, l, mox, aga, lye, seconds, delivery, interval, catchRate, mixSeconds);
+            return Objects.hash(mode, reward, goalLabel, m, a, l, mox, aga, lye, seconds, delivery, interval, catchRate, mixSeconds);
         }
         static Settings read(AdvisorConfig c)
         {
-            return new Settings(c.mode(), c.reward(), c.mox(), c.aga(), c.lye(), c.sourceM(), c.sourceA(),
-                                c.sourceL(), c.seconds(), c.delivery(), c.interval(), c.catchRate(), c.mixSeconds());
+            EnumSet<Reward> goals = EnumSet.of(c.reward());
+            goals.addAll(c.additionalGoals());
+            if (goals.contains(Reward.FULL_ALCHEMIST_OUTFIT))
+                goals.removeAll(EnumSet.of(Reward.ALCHEMIST_LABCOAT, Reward.ALCHEMIST_PANTS, Reward.ALCHEMIST_GLOVES));
+            Reward first = goals.iterator().next();
+            if (goals.size() == 1)
+                return new Settings(c.mode(), first, c.mox(), c.aga(), c.lye(), c.sourceM(), c.sourceA(),
+                    c.sourceL(), c.seconds(), c.delivery(), c.interval(), c.catchRate(), c.mixSeconds());
+
+            // A combined balance is also a valid custom target for existing replay readers.
+            int[] target = new int[3];
+            StringJoiner names = new StringJoiner(" + ");
+            for (Reward goal : goals)
+            {
+                names.add(goal.toString());
+                int[] cost = goal == Reward.CUSTOM_TOTALS ? new int[]{c.mox(), c.aga(), c.lye()} : goal.value;
+                for (int i = 0; i < target.length; i++)
+                    target[i] += cost[i];
+            }
+            return new Settings(c.mode(), Reward.CUSTOM_TOTALS, target[0], target[1], target[2],
+                c.sourceM(), c.sourceA(), c.sourceL(), c.seconds(), c.delivery(), c.interval(),
+                c.catchRate(), c.mixSeconds(), names.toString());
+        }
+        String shortGoal()
+        {
+            return goalLabel.length() <= 48 ? goalLabel : "Combined rewards";
         }
         int[] target()
         {
