@@ -34,6 +34,8 @@ public class LoginTest
             switch (method)
             {
             case "getGameState": return state;
+            case "getLocalPlayer": return null;
+            case "getTickCount": return 0;
             case "getWidget": return hud;
             case "getSelectedWidget": return stub(Widget.class, (m, a) -> ItemID.MM_LAB_SPECIAL_HERB);
             case "getBoostedSkillLevel": return 85;

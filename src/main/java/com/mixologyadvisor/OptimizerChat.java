@@ -43,7 +43,8 @@ final class OptimizerChat
         Planner.Action pick = result.action;
         if (pick == null)
         {
-            lines.add(frame.settings.shortGoal() + " resin goal reached.");
+            CompanionGoal linked = frame.live.companion;
+            lines.add(linked != null && linked.prompt != null ? linked.prompt : frame.settings.shortGoal() + " resin goal reached.");
             return lines;
         }
 
@@ -110,7 +111,7 @@ final class OptimizerChat
     private static String describe(AdvisorOverlay.Frame frame, Planner.Action a)
     {
         Planner.Settings settings = frame.settings;
-        String cost = settings.mode == Mode.TIME ? " (" + a.seconds(settings, frame.done) + "s now)" : "";
+        String cost = settings.mode == Mode.TIME ? " (" + Planner.boardSeconds(a, settings, frame.done, frame.live.station) + "s now)" : "";
         return recipes(frame.live.board, a) + cost;
     }
 

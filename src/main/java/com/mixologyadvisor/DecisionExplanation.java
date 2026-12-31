@@ -81,7 +81,7 @@ final class DecisionExplanation
         {
             // Both alternatives pay for one delivery and include the same finished slots.
             // Total cost difference = current difference + future difference.
-            int extra = pick.seconds(frame.settings, frame.done) - other.seconds(frame.settings, frame.done);
+            int extra = Planner.boardSeconds(pick, frame.settings, frame.done, frame.live.station) - Planner.boardSeconds(other, frame.settings, frame.done, frame.live.station);
             double futureSaved = extra + next.delta;
             if (extra != 0)
             {
@@ -112,9 +112,12 @@ final class DecisionExplanation
         Planner.Action small = big == pick ? other : pick;
         int added = big.mask & ~small.mask;
         if (small.off < 0 && (small.mask & big.mask) == small.mask && big.weed == small.weed
-            && Integer.bitCount(added) == 1)
+            && added != 0)
         {
-            String extra = CODE[board[Integer.numberOfTrailingZeros(added)]];
+            StringJoiner extra = new StringJoiner("+");
+            for (int i = 0; i < 3; i++)
+                if ((added & 1 << i) != 0)
+                    extra.add(CODE[board[i]]);
             String useful = changes(big, small, need);
             if (useful.isEmpty())
                 return "Adding " + extra + " gives no extra resin toward your goal.";

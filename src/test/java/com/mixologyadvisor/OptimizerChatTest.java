@@ -42,8 +42,8 @@ public class OptimizerChatTest
         assertEquals("MAKE MLL (21s now) - +10M +20L", lines.get(1));
         assertTrue(lines.stream().anyMatch(s -> s.startsWith("MMM+MLL (37s now) - finish ") && s.endsWith("later - +36M +24L")));
         assertTrue(lines.stream().anyMatch(s -> s.startsWith("MMM+MMM+MLL (53s now) - finish ") && s.endsWith("later - +70M +28L")));
-        assertTrue(lines.contains("Adding MMM (0% to 20% bonus) gives +26 Mox, +4 Lye."));
-        assertTrue(lines.get(3).startsWith("Save 16s now, spend ~"));
+        assertTrue(lines.contains("Adding MMM+MMM (0% to 40% bonus) gives +60 Mox, +8 Lye."));
+        assertTrue(lines.get(3).startsWith("Save 32s now, spend ~"));
         assertTrue(lines.size() <= 8);
     }
 

@@ -4,6 +4,7 @@ import com.google.inject.Provides;
 import java.util.Arrays;
 import java.util.concurrent.*;
 import javax.inject.Inject;
+import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.MenuAction;
@@ -15,29 +16,37 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.events.ConfigChanged;
-import net.runelite.client.ui.ClientToolbar;
-import net.runelite.client.ui.NavigationButton;
-import net.runelite.client.util.ImageUtil;
+import net.runelite.client.input.KeyManager;
+import net.runelite.client.util.HotkeyListener;
 import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.overlay.OverlayManager;
 import org.slf4j.LoggerFactory;
 
 @PluginDescriptor(name = "Mixology Advisor",
-                  description = "Choose Mastering Mixology orders for your reward to save time or herbs",
+                  description = "Companion for Mastering Mixology. Choose orders to reach your rewards faster or with fewer herbs",
                   tags = {"mastering", "mixology", "herblore", "resin", "digweed", "reagent", "pouch", "aldarium"})
 public final class MixologyAdvisorPlugin extends Plugin
 {
     @Inject Client client;
-    @Inject ClientToolbar toolbar;
-    private NavigationButton feedbackButton;
+    @Inject PluginManager plugins;
+    @Inject ConfigManager profiles;
+    @Inject KeyManager keys;
     @Inject AdvisorConfig config;
     @Inject OverlayManager overlays;
     @Inject AdvisorOverlay overlay;
     @Inject ClientThread clientThread;
     @Inject ScheduledExecutorService worker;
     private final Session session = new Session();
+    private final HotkeyListener feedback = new HotkeyListener(() -> config.feedbackKey())
+    {
+        @Override public void hotkeyPressed()
+        {
+            AdvisorOverlay.Frame frame = session.reportFrame(overlay.frame);
+            SwingUtilities.invokeLater(() -> Feedback.open(frame));
+        }
+    };
     private int missingTicks;
     private int selectedItem = -1;
     private final OptimizerChat debug = new OptimizerChat();
@@ -49,32 +58,9 @@ public final class MixologyAdvisorPlugin extends Plugin
     @Override protected void startUp()
     {
         overlays.add(overlay);
-        updateFeedbackButton(config.feedbackButton());
+        keys.registerKeyListener(feedback);
     }
 
-    @Subscribe public void onConfigChanged(ConfigChanged event)
-    {
-        if ("mixologyadvisor".equals(event.getGroup()) && "feedbackButton".equals(event.getKey()))
-            updateFeedbackButton(config.feedbackButton());
-    }
-
-    private synchronized void updateFeedbackButton(boolean visible)
-    {
-        if (visible && feedbackButton == null)
-        {
-            feedbackButton = NavigationButton.builder()
-                .tooltip("Mixology Advisor feedback")
-                .icon(ImageUtil.loadImageResource(getClass(), "feedback.png"))
-                .onClick(() -> Feedback.open(session.reportFrame(overlay.frame)))
-                .build();
-            toolbar.addNavigation(feedbackButton);
-        }
-        else if (!visible && feedbackButton != null)
-        {
-            toolbar.removeNavigation(feedbackButton);
-            feedbackButton = null;
-        }
-    }
     private void clear()
     {
         missingTicks = 0;
@@ -86,7 +72,7 @@ public final class MixologyAdvisorPlugin extends Plugin
     @Override protected synchronized void shutDown()
     {
         clear();
-        updateFeedbackButton(false);
+        keys.unregisterKeyListener(feedback);
         overlays.remove(overlay);
         clientThread.invoke(overlay::reset);
     }
@@ -143,13 +129,19 @@ public final class MixologyAdvisorPlugin extends Plugin
         missingTicks = 0;
         if (!live.held)
             selectedItem = -1;
-        overlay.frame = session.update(live, config, worker);
+        if (config.followReward())
+        {
+            boolean active = plugins.getPlugins().stream().anyMatch(p ->
+                "Mastering Mixology".equals(p.getName()) && plugins.isPluginActive(p));
+            live.companion = CompanionGoal.read(active, profiles::getConfiguration);
+        }
+        overlay.frame = session.update(live, config, worker, client.getTickCount());
         debug.update(client, config.debug(), overlay.frame, config.debugOptions());
     }
 
     static final class Session
     {
-        private CompletableFuture<Planner.Result> job;
+        private AdvisorOverlay.Job job;
         final Enhancements enhancements = new Enhancements();
         // Retain the original inputs while the same advice stays on screen.
         private volatile AdvisorOverlay.Frame original;
@@ -159,6 +151,8 @@ public final class MixologyAdvisorPlugin extends Plugin
             return current != null && start != null && start.job == current.job ? start : null;
         }
 
+        private Planner.ForecastCache forecasts = new Planner.ForecastCache();
+        private Pace pace = new Pace();
         private Live previous;
         private Planner.Settings settings;
         private int done;
@@ -171,6 +165,8 @@ public final class MixologyAdvisorPlugin extends Plugin
             original = null;
             job = null;
             enhancements.clear();
+            forecasts = new Planner.ForecastCache();
+            pace = new Pace();
             previous = null;
             done = 0;
             spent = false;
@@ -178,7 +174,20 @@ public final class MixologyAdvisorPlugin extends Plugin
 
         AdvisorOverlay.Frame update(Live live, AdvisorConfig config, Executor worker)
         {
-            Planner.Settings options = Planner.Settings.read(config);
+            return update(live, config, worker, 0);
+        }
+
+        AdvisorOverlay.Frame update(Live live, AdvisorConfig config, Executor worker, long tick)
+        {
+            Planner.Settings options = Planner.Settings.read(config, live.companion);
+            if (config.autoPace())
+            {
+                options = options.startingPace(live.level);
+                pace.observe(previous, live, done, tick, options);
+                options = pace.apply(options);
+            }
+            else
+                pace = new Pace();
             enhancements.update(previous, live);
             boolean same = live.sameBoard(previous);
             boolean reset = !same || !options.equals(settings);
@@ -187,7 +196,7 @@ public final class MixologyAdvisorPlugin extends Plugin
             if (same && wasDone != done && job != null)
             {
                 // Replan if the player finished a skipped order or the plan is still pending.
-                Planner.Result result = job.isCompletedExceptionally() ? null : job.getNow(null);
+                Planner.Result result = job.isCompletedExceptionally() ? null : job.getNow(job.recommendation);
                 if (result == null || (result.action != null && (done & ~result.action.mask) != 0))
                     reset = true;
             }
@@ -218,9 +227,11 @@ public final class MixologyAdvisorPlugin extends Plugin
                     job.cancel(false);
                 Planner.Input input = live.input(options, done, live.mixed(done, 7));
                 // Capture this specific delivery so an old task cannot publish into a new board.
-                CompletableFuture<Planner.Result> next = new CompletableFuture<>();
+                AdvisorOverlay.Job next = new AdvisorOverlay.Job();
+                Planner.ForecastCache cache = forecasts;
                 job = next;
-                next.completeAsync(() -> new Planner(input, next::isCancelled).plan(), worker);
+                next.completeAsync(() -> new Planner(input, next::isCancelled).plan(cache,
+                    result -> next.recommendation = result), worker);
                 next.whenComplete((result, error) -> {
                     if (error != null && !next.isCancelled())
                         LoggerFactory.getLogger(MixologyAdvisorPlugin.class)

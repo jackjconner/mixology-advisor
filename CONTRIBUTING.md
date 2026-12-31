@@ -2,7 +2,7 @@
 
 ## Development
 
-Use JDK 11 and Gradle 8.10. Run `gradle clean build` to compile and run the simulated client checks. The plugin uses the standard RuneLite Plugin Hub build and has no additional runtime dependencies. It gives advice locally and never performs game actions. The optional feedback button opens a browser draft. The player decides whether to submit it.
+Use JDK 11 and Gradle 8.10. Run `gradle clean build` to compile and run the simulated client checks. The plugin uses the standard RuneLite Plugin Hub build and has no additional runtime dependencies. It gives advice locally and never performs game actions. The optional feedback shortcut opens a preview before the browser draft. The player decides whether to submit it.
 
 Game mechanics are documented on the [OSRS Wiki](https://oldschool.runescape.wiki/w/Mastering_Mixology). The [Mastering Mixology plugin](https://github.com/hex-agon/mastering-mixology) was a reference for interpreting the RuneLite order and station identifiers.
 
@@ -23,7 +23,13 @@ Run `gradle test` for the regression suite. It checks the resin and paste arithm
 
 For example, with MMM, AAA and LLL, earning the last 28 Lye in one round takes 53 seconds at default pace. Time mode can deliver LLL and then earn at least 10 Lye on any next board in 42 seconds total.
 
-Run `gradle evaluate` for a longer benchmark. It tests seven scenarios in each mode. Every possible first delivery, including options the planner pruned, gets the same 1,024 new random seeds. The gap is the chosen mean minus the lowest mean in seconds or whole herbs. Zero includes ties. Small gaps can occur from sampling or the requested-order preference. This checks the first decision using the same future strategy and spawn model. It cannot establish global optimality or validate spawn rates in game.
+### Integration benchmarks
+
+`gradle check` and `gradle test` include [IntegrationBenchmarkTest](src/test/java/com/mixologyadvisor/IntegrationBenchmarkTest.java). Run just this suite with `gradle test --tests '*IntegrationBenchmarkTest' --info`. It follows a combined Potion storage and Reagent pouch goal through two deliveries on identical boards, checks that the estimate matches the selected objective and verifies that advice stops at completion.
+
+Run `gradle evaluate` to print the benchmark without enforcing the thresholds. It tests the session's first recommendation at a fixed pace in seven scenarios per mode. Every possible first delivery, including options the planner pruned, gets the same 1,024 new random seeds. The gap is the chosen mean minus the lowest mean in seconds or whole herbs. Zero includes ties. Small gaps can occur from sampling or the requested-order preference. This checks the first decision using the same future strategy and spawn model. It cannot establish global optimality or validate spawn rates in game.
+
+The integration test checks both the mean cost to finish and the gap against the best tested first delivery. It allows an increase of 2 seconds in Time or 0.05 herbs in Herbs over the recorded values. The baseline gap is zero except for duplicate orders in Herbs (0.148 herbs). Forecast compute times are diagnostic and vary by machine. If a change affects the model, compare both revisions on the same seeds and explain the player impact before updating any baseline in `ForecastEvaluation`.
 
 See the [strategy benchmark](BENCHMARK.md) for paired comparisons with all five Mastering Mixology Strategy tables.
 

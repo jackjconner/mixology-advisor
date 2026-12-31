@@ -39,6 +39,7 @@ final class Live
                 stock = new int[3];
     final int[] bases = new int[10], finished = new int[10], processing = {-1, -1, -1};
     final int[] boostedBases = new int[10], boostedFinished = new int[10];
+    CompanionGoal companion;
     boolean room = true;
     int level, spawn = -1;
     boolean held, inventoryMissing;
@@ -162,7 +163,9 @@ final class Live
     }
     Planner.Input input(Planner.Settings settings, int done, int mixed)
     {
-        return new Planner.Input(settings, level, remaining(settings), stock, board, held, mixed, done,
+        Planner.Input input = new Planner.Input(settings, level, remaining(settings), stock, board, held, mixed, done,
             boostedBases, match(boostedFinished, done, 7 & ~done), plainMal(), room);
+        System.arraycopy(station, 0, input.stations, 0, 3);
+        return input;
     }
 }

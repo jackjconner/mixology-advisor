@@ -21,6 +21,11 @@ import static com.mixologyadvisor.AdvisorConfig.Mode;
 
 final class AdvisorOverlay extends Overlay
 {
+    static final class Job extends CompletableFuture<Planner.Result>
+    {
+        volatile Planner.Result recommendation;
+    }
+
     static final class Frame
     {
         final Live live;
@@ -61,6 +66,7 @@ final class AdvisorOverlay extends Overlay
     private String estimate, hint, tooltip;
     private int skip;
     private boolean pending;
+    private Planner.Result preview;
 
     @Inject
     AdvisorOverlay(Client client, TooltipManager tooltips)
@@ -87,15 +93,22 @@ final class AdvisorOverlay extends Overlay
             reset();
             return;
         }
-        if (current != displayed || (pending && current.job.isDone()))
+        Planner.Result ready = current.job instanceof Job ? ((Job) current.job).recommendation : null;
+        if (current != displayed || (pending && (current.job.isDone() || ready != preview)))
         {
             displayed = current;
+            preview = ready;
             pending = !current.job.isDone();
             skip = 0;
             tooltip = null;
             hint = null;
             if (pending)
+            {
+                if (ready != null)
+                    describe(current, ready);
                 estimate = "Estimating...";
+                tooltip = null;
+            }
             else if (current.job.isCompletedExceptionally())
                 estimate = "Estimate unavailable";
             else
@@ -117,7 +130,8 @@ final class AdvisorOverlay extends Overlay
         Planner.Action a = result.action;
         if (a == null)
         {
-            estimate = "Resin goal reached";
+            estimate = f.live.companion != null && f.live.companion.prompt != null
+                ? f.live.companion.prompt : "Resin goal reached";
             return;
         }
         skip = 7 & ~a.mask;
@@ -140,7 +154,8 @@ final class AdvisorOverlay extends Overlay
         else if (s.boostedBases[MAL] > 0)
             hint = appendHint(hint, s.boostedBases[MAL] + " MAL saved");
 
-        if (f.details)
+
+        if (f.details && result.rounds > 0)
             tooltip = details(f, result);
     }
 
@@ -169,7 +184,10 @@ final class AdvisorOverlay extends Overlay
         Planner.Action a = r.action;
         int[] need = s.remaining(f.settings);
         StringBuilder text = new StringBuilder();
+        if (s.companion != null)
+            text.append("Following Mastering Mixology</br>");
         text.append(f.settings.goalLabel.replace(" + ", "</br>+ ")).append(" · ").append(f.settings.mode)
+            .append(f.settings.paceLabel().isEmpty() ? "" : "</br>" + f.settings.paceLabel())
             .append("</br>").append(duration(r.seconds)).append(" · ").append(count(r.rounds, "round"))
             .append(" · ").append(count(r.herbs, "extra herb"))
             .append("</br>").append(a.off >= 0 ? "Refresh with " : "Deliver ")

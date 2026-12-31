@@ -5,6 +5,7 @@ import java.util.Set;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.Keybind;
 import net.runelite.client.config.Range;
 import net.runelite.client.config.ConfigSection;
 
@@ -23,7 +24,7 @@ public interface AdvisorConfig extends Config {
         TIME_AND_ROUNDS
     }
 
-    @ConfigSection(name = "Custom resin targets", position = 3, closedByDefault = true,
+    @ConfigSection(name = "Custom resin targets", position = 4, closedByDefault = true,
         description = "Select Custom totals to include these balances on top of your selected rewards.")
     String CUSTOM = "custom";
 
@@ -47,22 +48,29 @@ public interface AdvisorConfig extends Config {
         return Mode.TIME;
     }
 
-    @ConfigItem(position = 1, keyName = "reward", name = "Goal",
-                description = "Choose a shop reward or set custom final resin balances")
+    @ConfigItem(position = 1, keyName = "followReward", name = "Follow Mastering Mixology",
+                description = "Use its Selected Reward and quantity instead of Manual goal. Additional goals still count.")
+    default boolean followReward()
+    {
+        return false;
+    }
+
+    @ConfigItem(position = 2, keyName = "reward", name = "Manual goal",
+                description = "Used when Follow Mastering Mixology is off. Choose a reward or custom resin balances.")
     default Reward
     reward()
     {
         return Reward.REAGENT_POUCH;
     }
 
-    @ConfigItem(position = 2, keyName = "additionalGoals", name = "Additional goals",
-                description = "Add these costs to Goal. Duplicates count once. Remove rewards after buying them.")
+    @ConfigItem(position = 3, keyName = "additionalGoals", name = "Additional goals",
+                description = "Add these costs to the linked or manual goal. Duplicates count once. Remove rewards after buying them.")
     default Set<Reward> additionalGoals()
     {
         return Collections.emptySet();
     }
 
-    @ConfigItem(position = 3, keyName = "estimate", name = "Show estimate",
+    @ConfigItem(position = 18, section = DISPLAY, keyName = "estimate", name = "Show estimate",
                 description = "Objective shows the selected goal metric. Changing this display does not change the strategy.")
     default Estimate estimate()
     {
@@ -116,6 +124,13 @@ public interface AdvisorConfig extends Config {
     sourceL()
     {
         return Lye.SNAPDRAGON;
+    }
+
+    @ConfigItem(position = 12, section = PACE, keyName = "autoPace", name = "Learn station times",
+                description = "Start with fast tick estimates, then learn from six clean deliveries. Turn off for manual timing.")
+    default boolean autoPace()
+    {
+        return true;
     }
 
     @Range(min = 1, max = 120)
@@ -181,10 +196,10 @@ public interface AdvisorConfig extends Config {
         return false;
     }
 
-    @ConfigItem(position = 22, section = DISPLAY, keyName = "feedbackButton", name = "Feedback button",
-                description = "Show the flask in the RuneLite toolbar to send anonymous feedback or report a recommendation")
-    default boolean feedbackButton()
+    @ConfigItem(position = 22, section = DISPLAY, keyName = "feedbackKey", name = "Feedback shortcut",
+                description = "Optional shortcut to review a recommendation report or send general feedback")
+    default Keybind feedbackKey()
     {
-        return true;
+        return Keybind.NOT_SET;
     }
 }

@@ -111,10 +111,9 @@ public class FeedbackTest
         assertNull(Feedback.draft(new MixologyAdvisorPlugin.Session().update(finished, AdvisorTest.defaults, Runnable::run)));
     }
 
-    @Test public void flaskIsPackagedWithThePlugin() throws Exception
+    @Test public void feedbackShortcutIsUnassignedByDefault()
     {
-        assertNotNull(Feedback.class.getResource("feedback.png"));
-        assertNotNull(javax.imageio.ImageIO.read(Feedback.class.getResource("feedback.png")));
+        assertEquals(net.runelite.client.config.Keybind.NOT_SET, AdvisorTest.defaults.feedbackKey());
     }
 
     @Test public void reviewedRecommendations()

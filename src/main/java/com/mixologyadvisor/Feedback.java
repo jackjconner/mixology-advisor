@@ -66,6 +66,7 @@ final class Feedback
             + " | Herblore " + in.level
             + "\nPaste (M/A/L)  " + csv(in.stock) + " | Digweed " + (in.held ? "held" : "none")
             + "\nHerbs  " + s.mox + ", " + s.aga + ", " + s.lye
+            + (s.paceLabel().isEmpty() ? "" : "\n" + s.paceLabel().replace("</br>", " | ").replace("·", "-"))
             + "\nPace  " + s.seconds + "s per potion (" + s.mixSeconds + "s base), " + s.delivery
             + "s delivery | Digweed " + s.interval + "m, " + s.catchRate + "% pickup"
             + "\n" + String.join("\n", OptimizerChat.lines(frame, result, false))
