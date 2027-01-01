@@ -1,8 +1,15 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/brand/mixology-advisor-on-dark.svg">
+  <img alt="Mixology Advisor" width="420" src="./docs/brand/mixology-advisor-on-light.svg">
+</picture>
+
+A [CrucibleRS](https://github.com/CrucibleRS) plugin for RuneLite.
+
 # Mixology Advisor
 
 **Mastering Mixology shows you how to make potions. Mixology Advisor helps you choose which ones to make.** It greys out orders you can skip, estimates the time or extra herbs needed for your reward and suggests when to use digweed.
 
-![Two grey Mammoth-might mix orders and one bright Megalite liquid order](https://raw.githubusercontent.com/jackjconner/mixology-advisor/main/docs/order-board.png)
+![Two grey Mammoth-might mix orders and one bright Megalite liquid order](https://raw.githubusercontent.com/CrucibleRS/mixology-advisor/main/docs/order-board.png)
 
 **On this board, make Megalite liquid (MLL) and skip both Mammoth-might mixes (MMM).** The advice depends on your remaining resin. The same board can call for a different batch later.
 
@@ -89,12 +96,13 @@ Manual settings start at 16 seconds per potion, including 5 seconds for the base
 
 ## Feedback and source
 
-**[Send anonymous feedback](https://mixology-advisor-feedback.aquaticgull1024.chatgpt.site/)** about a recommendation, bug or idea. No account or email is required. For a public discussion, [open a GitHub issue](https://github.com/jackjconner/mixology-advisor/issues/new).
+**[Send anonymous feedback](https://mixology-advisor-feedback.aquaticgull1024.chatgpt.site/)** about a recommendation, bug or idea. No account or email is required. For a public discussion, [open a GitHub issue](https://github.com/CrucibleRS/mixology-advisor/issues/new).
 
 To attach a board, assign a key under **Display and debug → Feedback shortcut**. Press it while the board is active, choose **Report bad recommendation** and review the draft before sending. The shortcut starts unassigned. You can also use the anonymous form above without setting a shortcut.
 
 The advisor runs locally. A report can include the orders, stations, goal, mode, remaining resin, paste, Herblore level, pace, herbs, digweed, potion state and the advisor’s reasoning. The draft opens in your browser and the form saves it only when you press **Send anonymous feedback**. The attachment excludes player names and chat. Please leave personal details out of your message. The maintainer can replay reported boards and use sanitized examples in public regression tests.
 
-[Source code](https://github.com/jackjconner/mixology-advisor) · [Build and test guide](https://github.com/jackjconner/mixology-advisor/blob/main/CONTRIBUTING.md) · [Strategy comparisons](https://github.com/jackjconner/mixology-advisor/blob/main/BENCHMARK.md) · [OSRS Wiki](https://oldschool.runescape.wiki/w/Mastering_Mixology)
+[Source code](https://github.com/CrucibleRS/mixology-advisor) · [Build and test guide](https://github.com/CrucibleRS/mixology-advisor/blob/main/CONTRIBUTING.md) · [Strategy comparisons](https://github.com/CrucibleRS/mixology-advisor/blob/main/BENCHMARK.md) · [OSRS Wiki](https://oldschool.runescape.wiki/w/Mastering_Mixology)
 
 Thanks to the [Mastering Mixology plugin](https://github.com/hex-agon/mastering-mixology) for the reference on order and station identifiers.
+
