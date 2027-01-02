@@ -9,6 +9,26 @@ import static org.junit.Assert.*;
 
 public class AdvisorDisplayTest
 {
+    @Test public void badgesStackWhenTheBoardIsNarrow() throws java.io.IOException
+    {
+        for (int width : new int[]{120, 320})
+        {
+            var image = new java.awt.image.BufferedImage(width, 72, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            var graphics = image.createGraphics();
+            try
+            {
+                assertTrue(AdvisorOverlay.paintBadges(graphics, new java.awt.Rectangle(0, 0, width, 4),
+                    "~1m left", "Save digweed", new java.awt.Color(0xB8E986), new net.runelite.api.Point(10, 15)));
+            }
+            finally
+            {
+                graphics.dispose();
+            }
+            assertEquals(width == 120, image.getRGB(10, 45) != 0);
+            javax.imageio.ImageIO.write(image, "png", new java.io.File("build/badges-" + width + ".png"));
+        }
+    }
+
     @Test public void onlyTimeAndHerbsAreObjectives()
     {
         assertArrayEquals(new Mode[]{Mode.TIME, Mode.HERBS}, Mode.values());
@@ -50,7 +70,7 @@ public class AdvisorDisplayTest
         AdvisorOverlay.Frame f = new AdvisorOverlay.Frame(live, config, CompletableFuture.completedFuture(r), 0, false, true);
         String details = AdvisorOverlay.details(f, r);
         assertTrue(details.contains("<col=b8e986>Deliver LLL+LLL+MMA (+40% batch)</col>"));
-        assertTrue(details.contains("<col=c1b9ff>~1m left · 2 rounds · 1 extra herb</col>"));
+        assertTrue(details.contains("<col=ada6ff>~1m left · 2 rounds · 1 extra herb</col>"));
         assertTrue(details.contains("<col=e8bc86>Alternative</col>"));
         assertTrue(details.contains("LLL+LLL+MMA (+40% batch)"));
         assertTrue(details.contains(" + 56    10 left"));

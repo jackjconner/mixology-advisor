@@ -16,6 +16,7 @@ import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.tooltip.Tooltip;
 import net.runelite.client.ui.overlay.tooltip.TooltipManager;
+import net.runelite.client.util.ColorUtil;
 import net.runelite.client.util.ImageUtil;
 import static com.mixologyadvisor.Data.*;
 import static com.mixologyadvisor.AdvisorConfig.Estimate;
@@ -59,10 +60,13 @@ final class AdvisorOverlay extends Overlay
     private static final BufferedImage FLASK = ImageUtil.loadImageResource(AdvisorOverlay.class, "mixology-advisor-16.png");
     private static final Color BACKGROUND = new Color(23, 24, 31, 226);
     private static final Color SAGE = new Color(0xB8E986);
-    private static final Color LAVENDER = new Color(0xC1B9FF);
+    private static final Color LAVENDER = new Color(0xADA6FF);
     private static final Color AMBER = new Color(0xE8BC86);
     private static final Color OUTLINE = new Color(0x454151);
-    private static final int PAD = 5;
+    private static final String LAVENDER_TAG = ColorUtil.colorTag(LAVENDER);
+    private static final String SAGE_TAG = ColorUtil.colorTag(SAGE);
+    private static final String AMBER_TAG = ColorUtil.colorTag(AMBER);
+    private static final int PAD = 4;
     private static final int GAP = 4;
     private final Client client;
     private final TooltipManager tooltips;
@@ -198,14 +202,14 @@ final class AdvisorOverlay extends Overlay
         Live s = f.live;
         Planner.Action a = r.action;
         int[] need = s.remaining(f.settings);
-        StringBuilder text = new StringBuilder("<col=b8e986>Mixology Advisor</col> · ")
+        StringBuilder text = new StringBuilder(SAGE_TAG + "Mixology Advisor</col> · ")
             .append(f.settings.mode == Mode.TIME ? "Time" : "Herbs").append("</br>");
         if (s.companion != null)
             text.append("Following Mastering Mixology</br>");
         text.append(f.settings.goalLabel.replace(" + ", "</br>+ "))
-            .append("</br><col=c1b9ff>").append(duration(r.seconds)).append(" · ")
+            .append("</br>" + LAVENDER_TAG).append(duration(r.seconds)).append(" · ")
             .append(count(r.rounds, "round")).append(" · ").append(count(r.herbs, "extra herb"))
-            .append("</col></br><col=b8e986>").append(a.off >= 0 ? "Refresh with " : "Deliver ")
+            .append("</col></br>" + SAGE_TAG).append(a.off >= 0 ? "Refresh with " : "Deliver ")
             .append(OptimizerChat.recipes(s.board, a));
         if (a.n > 1)
             text.append(" (+").append((a.n - 1) * 20).append("% batch)");
@@ -220,13 +224,13 @@ final class AdvisorOverlay extends Overlay
         String[] labels = {"Mox", "Aga", "Lye"};
         for (int j = 0; j < 3; j++)
             text.append("</br>").append(labels[j]).append("  ").append(s.points[j])
-                .append("<col=b8e986> + ").append(a.gain[j]).append("    ")
+                .append(SAGE_TAG + " + ").append(a.gain[j]).append("    ")
                 .append(Math.max(0, need[j] - a.gain[j])).append(" left</col>");
         text.append("</br>Paste (M/A/L)  ").append(amounts(s.stock));
         if (!r.comparisons.isEmpty())
         {
             Planner.Comparison next = r.comparisons.get(0);
-            text.append("</br><col=e8bc86>Alternative</col>  ");
+            text.append("</br>" + AMBER_TAG + "Alternative</col>  ");
             if (next.alternative.off >= 0)
                 text.append("Refresh with ");
             text.append(OptimizerChat.recipes(s.board, next.alternative)).append(" · ")
@@ -290,19 +294,27 @@ final class AdvisorOverlay extends Overlay
         Rectangle bounds = content.getBounds();
         if (bounds.width <= 0 || bounds.height <= 0)
             return null;
+        if (paintBadges(graphics, bounds, estimate, hint, hintColor,
+            tooltip == null ? null : client.getMouseCanvasPosition()))
+            tooltips.add(new Tooltip(tooltip));
+        return null;
+    }
+
+    static boolean paintBadges(Graphics2D graphics, Rectangle bounds, String estimate,
+        String hint, Color hintColor, net.runelite.api.Point mouse)
+    {
         Graphics2D g = (Graphics2D)graphics.create();
         try
         {
             g.setFont(FontManager.getRunescapeSmallFont());
-            int x = bounds.x + 3;
-            int y = bounds.y + bounds.height + 3;
+            int x = bounds.x + GAP;
+            int y = bounds.y + bounds.height + GAP;
             int width = PAD * 2 + FLASK.getWidth() + GAP + g.getFontMetrics().stringWidth(estimate);
-            int height = Math.max(FLASK.getHeight(), g.getFontMetrics().getHeight()) + 4;
+            int height = Math.max(FLASK.getHeight(), g.getFontMetrics().getHeight()) + PAD * 2;
             int baseline = y + (height + g.getFontMetrics().getAscent() - g.getFontMetrics().getDescent()) / 2;
             boolean hovered = false;
-            if (tooltip != null)
+            if (mouse != null)
             {
-                net.runelite.api.Point mouse = client.getMouseCanvasPosition();
                 hovered = mouse.getX() >= x && mouse.getX() < x + width
                     && mouse.getY() >= y && mouse.getY() < y + height;
             }
@@ -313,20 +325,18 @@ final class AdvisorOverlay extends Overlay
             if (hint != null)
             {
                 int w = g.getFontMetrics().stringWidth(hint) + PAD * 2;
-                boolean inline = width + GAP + w <= bounds.width - 3;
+                boolean inline = width + GAP + w <= bounds.width - GAP;
                 int dx = inline ? width + GAP : 0;
-                int dy = inline ? 0 : height + 2;
+                int dy = inline ? 0 : height + GAP;
                 badge(g, x + dx, y + dy, w, height, OUTLINE);
                 g.setColor(hintColor);
                 g.drawString(hint, x + dx + PAD, baseline + dy);
             }
-            if (hovered)
-                tooltips.add(new Tooltip(tooltip));
+            return hovered;
         }
         finally
         {
             g.dispose();
         }
-        return null;
     }
 }
