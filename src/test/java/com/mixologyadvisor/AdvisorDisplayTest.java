@@ -49,6 +49,9 @@ public class AdvisorDisplayTest
             List.of(new Planner.Comparison(other, 4.9, 480)), false);
         AdvisorOverlay.Frame f = new AdvisorOverlay.Frame(live, config, CompletableFuture.completedFuture(r), 0, false, true);
         String details = AdvisorOverlay.details(f, r);
+        assertTrue(details.contains("<col=b8e986>Deliver LLL+LLL+MMA (+40% batch)</col>"));
+        assertTrue(details.contains("<col=c1b9ff>~1m left · 2 rounds · 1 extra herb</col>"));
+        assertTrue(details.contains("<col=e8bc86>Alternative</col>"));
         assertTrue(details.contains("LLL+LLL+MMA (+40% batch)"));
         assertTrue(details.contains(" + 56    10 left"));
         assertFalse(details.contains("-28 left"));
