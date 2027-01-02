@@ -1,0 +1,26 @@
+name: Plugin CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Include extended diagnostic profile
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plugin:
+    uses: CrucibleRS/engineering/.github/workflows/plugin-ci.yml@0799f2ce2b3e4e097e96ccddb5153a839e47d859
+    with:
+      engineering-sha: '0799f2ce2b3e4e097e96ccddb5153a839e47d859'
+      adapter: mix
+      profile: ${{ inputs.profile || false }}
