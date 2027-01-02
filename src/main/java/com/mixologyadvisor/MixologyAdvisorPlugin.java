@@ -141,7 +141,10 @@ public final class MixologyAdvisorPlugin extends Plugin
 
     static final class Session
     {
+        private final ForecastWorker forecastWorker = new ForecastWorker();
         private AdvisorOverlay.Job job;
+        private int failedUpdates;
+        private boolean retried;
         final Enhancements enhancements = new Enhancements();
         // Retain the original inputs while the same advice stays on screen.
         private volatile AdvisorOverlay.Frame original;
@@ -162,6 +165,9 @@ public final class MixologyAdvisorPlugin extends Plugin
         {
             if (job != null)
                 job.cancel(false);
+            forecastWorker.clear();
+            failedUpdates = 0;
+            retried = false;
             original = null;
             job = null;
             enhancements.clear();
@@ -196,7 +202,9 @@ public final class MixologyAdvisorPlugin extends Plugin
             if (same && wasDone != done && job != null)
             {
                 // Replan if the player finished a skipped order or the plan is still pending.
-                Planner.Result result = job.isCompletedExceptionally() ? null : job.getNow(job.recommendation);
+                Planner.Result result = job.recommendation;
+                if (job.isDone() && !job.isCompletedExceptionally())
+                    result = job.join();
                 if (result == null || (result.action != null && (done & ~result.action.mask) != 0))
                     reset = true;
             }
@@ -225,18 +233,18 @@ public final class MixologyAdvisorPlugin extends Plugin
             {
                 if (job != null)
                     job.cancel(false);
-                Planner.Input input = live.input(options, done, live.mixed(done, 7));
-                // Capture this specific delivery so an old task cannot publish into a new board.
-                AdvisorOverlay.Job next = new AdvisorOverlay.Job();
-                Planner.ForecastCache cache = forecasts;
-                job = next;
-                next.completeAsync(() -> new Planner(input, next::isCancelled).plan(cache,
-                    result -> next.recommendation = result), worker);
-                next.whenComplete((result, error) -> {
-                    if (error != null && !next.isCancelled())
-                        LoggerFactory.getLogger(MixologyAdvisorPlugin.class)
-                            .warn("Mixology forecast failed", error);
-                });
+                failedUpdates = 0;
+                retried = false;
+                startForecast(live, options, done, worker, null);
+            }
+            else if (!retried && job.isCompletedExceptionally() && !job.isCancelled() && ++failedUpdates >= 2)
+            {
+                // Retry the original delivery once. Brewing may already have consumed its paste.
+                retried = true;
+                AdvisorOverlay.Frame start = original;
+                startForecast(start.live, start.settings, start.done, worker, job.recommendation);
+                original = new AdvisorOverlay.Frame(start.live, start.settings, job, start.done,
+                    start.spent, start.details, start.metric);
             }
             previous = live;
             settings = options;
@@ -245,6 +253,30 @@ public final class MixologyAdvisorPlugin extends Plugin
             if (original == null || original.job != job)
                 original = frame;
             return frame;
+        }
+
+        private void startForecast(Live live, Planner.Settings options, int completed, Executor worker,
+                                   Planner.Result preview)
+        {
+            Planner.Input input = live.input(options, completed, live.mixed(completed, 7));
+            Planner.ForecastCache cache = forecasts;
+            AdvisorOverlay.Job next = new AdvisorOverlay.Job();
+            next.recommendation = preview;
+            job = next;
+            next.whenComplete((result, error) -> {
+                if (error != null && !next.isCancelled())
+                    LoggerFactory.getLogger(MixologyAdvisorPlugin.class)
+                        .warn("Mixology forecast failed", error);
+            });
+            try
+            {
+                next.completeAsync(() -> new Planner(input, next::isCancelled).plan(cache,
+                    result -> next.recommendation = result), task -> forecastWorker.submit(worker, task));
+            }
+            catch (RejectedExecutionException rejected)
+            {
+                next.completeExceptionally(rejected);
+            }
         }
     }
 }

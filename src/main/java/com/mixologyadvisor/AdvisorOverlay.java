@@ -114,15 +114,13 @@ final class AdvisorOverlay extends Overlay
             skip = 0;
             tooltip = null;
             hint = null;
-            if (pending)
+            if (pending || current.job.isCompletedExceptionally())
             {
                 if (ready != null)
                     describe(current, ready);
-                estimate = "Estimating...";
+                estimate = pending ? "Estimating..." : "Estimate unavailable";
                 tooltip = null;
             }
-            else if (current.job.isCompletedExceptionally())
-                estimate = "Estimate unavailable";
             else
                 describe(current, current.job.getNow(null));
         }
